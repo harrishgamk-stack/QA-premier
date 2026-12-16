@@ -49,6 +49,15 @@ test("Monthly ranges are inclusive and continue across years", () => {
   assert.throws(() => fgMonthsBetween("2026-13", "2027-01"), /valid year/);
   assert.throws(() => validateFgCells(Array(20).fill("")), /19 columns/);
 });
+test("Legacy numeric and blank identifiers survive edits to other permitted columns", () => {
+  const numeric = batch(); numeric.cells[0] = 2026121601;
+  const updated = applyFgChanges(numeric, person("ira"), { 16: "ND" }, "Warehouse update");
+  assert.equal(updated[0], 2026121601);
+  const legacy = batch(); legacy.cells[0] = "";
+  assert.equal(applyFgChanges(legacy, person("ira"), { 16: "ND" }, "Warehouse update")[0], "");
+  assert.throws(() => applyFgChanges(legacy, person("kj"), { 4: "New product" }, "", true), /Batch No/);
+  assert.throws(() => applyFgChanges(batch(), person("kj"), { 0: "" }, "Clear identifier"), /Batch No/);
+});
 test("FG-only accounts cannot see incoming inspections, specs or audit records", () => {
   const state = emptyState(); state.version = 12; state.audit.push({ id: "x", actor: "Admin", actorId: "admin", role: "Administrator", at: "", action: "secret", reason: "", before: "private", after: "private" });
   const visible = visibleState(state, person("kj"));

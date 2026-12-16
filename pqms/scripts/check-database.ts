@@ -282,6 +282,25 @@ grant usage on schema public,auth,storage to authenticated,anon,service_role;gra
   const fgResult = await db.query<{ cells: unknown[]; version: number }>("select cells,version from public.fg_tracking_rows where id=$1", [fgId]);
   assert.equal(fgResult.rows[0].cells[15], "KJ"); assert.equal(fgResult.rows[0].version, 3);
   console.log("PASS: Finished Goods enforces named section boundaries, signed release, warehouse release order, optimistic concurrency and private append-only audit.");
+  await db.exec("reset role");
+  const fgAdminId = "dddddddd-5555-4555-8555-555555555555";
+  await db.query("insert into auth.users values($1)", [fgAdminId]);
+  await db.query("insert into public.profiles(id,display_name,role_id) values($1,'FG Test Administrator','Administrator')", [fgAdminId]);
+  await db.exec("set role service_role");
+  const legacyBlank = [...fgCells]; legacyBlank[0] = "";
+  const legacyNumber = [...fgCells]; legacyNumber[0] = 2026121601;
+  const importFixture = [{ sequence: 1, source_row: 10, cells: legacyBlank }, { sequence: 2, source_row: 11, cells: legacyNumber }];
+  await db.query("select public.fg_import_rows($1,'2026-12',$2::jsonb,$3,'synthetic.xlsx','DEC',2)", [fgAdminId, JSON.stringify(importFixture), "0".repeat(64)]);
+  const legacyRows = await db.query<{ id: string; cells: unknown[] }>("select id,cells from public.fg_tracking_rows where month='2026-12' order by sequence");
+  for (const row of legacyRows.rows) {
+    const changed = [...row.cells]; changed[16] = "ND";
+    await db.query("select public.fg_write_row($1,'2026-12',$2::jsonb,1,$3,'Warehouse tracking')", [row.id, JSON.stringify(changed), iraId]);
+  }
+  const preserved = await db.query<{ cells: unknown[] }>("select cells from public.fg_tracking_rows where month='2026-12' order by sequence");
+  assert.equal(preserved.rows[0].cells[0], ""); assert.equal(preserved.rows[1].cells[0], 2026121601);
+  const retry = await db.query<{ result: { imported: number } }>("select public.fg_import_rows($1,'2026-12',$2::jsonb,$3,'synthetic.xlsx','DEC',2) as result", [fgAdminId, JSON.stringify(importFixture), "0".repeat(64)]);
+  assert.equal(retry.rows[0].result.imported, 0);
+  console.log("PASS: historical blank/numeric batch identifiers remain unchanged during warehouse edits and import retries do not overwrite updates.");
   await db.close();
 }
 main().catch((e) => {

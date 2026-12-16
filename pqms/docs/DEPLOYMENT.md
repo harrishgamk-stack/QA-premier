@@ -6,7 +6,7 @@ The current Vercel system is linked in [DELIVERY.md](DELIVERY.md). `vercel.json`
 
 ## 1. Prepare a dedicated Supabase staging project
 
-The dedicated project `lxyngexmbfxtkgiutuzd` was provisioned on 16 December 2026. All three repository migrations have already been applied there through the signed-in Dashboard SQL editor, after checking for conflicting application objects. The connected MCP accounts and CLI account belong to other projects. Before a future CLI database push, connect the owning account and reconcile these applied versions with the CLI migration history using its documented repair command. Do not reapply the initial creation script to this project.
+The dedicated project `lxyngexmbfxtkgiutuzd` was provisioned on 16 December 2026. All four repository migrations have already been applied there through the signed-in Dashboard SQL editor, after checking for conflicting application objects. The connected MCP accounts and CLI account belong to other projects. Before a future CLI database push, connect the owning account and reconcile these applied versions with the CLI migration history using its documented repair command. Do not reapply the initial creation script to this project.
 
 For another environment, review its schema before applying migrations. Do not apply this setup to an unrelated existing project.
 

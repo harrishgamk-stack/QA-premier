@@ -13,7 +13,7 @@ The private Site is restricted to its owner. Vercel uses the deployment protecti
 
 Provision separate protected staff profiles and plant grants before operations. The Administrator manages system configuration; QA Manager authority is assigned separately. Approved company specifications, authorized AQL references, and QA approval of controlled form layouts are still required before operational use.
 
-39 automated tests, isolated PostgreSQL checks, TypeScript and production builds pass. Browser verification covers the existing RM flows plus Finished Goods QA/warehouse edit boundaries and an Excel range spanning December through February. See [QA-VALIDATION.md](QA-VALIDATION.md).
+40 automated tests, isolated PostgreSQL checks, TypeScript and production builds pass. Browser verification covers the existing RM flows plus Finished Goods QA/warehouse edit boundaries and an Excel range spanning December through February. See [QA-VALIDATION.md](QA-VALIDATION.md).
 
 The schema has 39 tables with RLS enabled, a private `qa-documents` bucket, and the deployed `pqms` Edge Function. Incoming-material state remains separate from the imported Finished Goods history. The requested named QA and Warehouse accounts are provisioned with department-specific column access. Live checks verified real staff sign-in, denied cross-section edits without changing source records, private tracking access and idempotent imports. See [FINISHED-GOODS.md](FINISHED-GOODS.md) and [DEPLOYMENT.md](DEPLOYMENT.md).
 

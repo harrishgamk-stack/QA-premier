@@ -46,6 +46,8 @@ export function applyFgChanges(row: FgRow, actor: Actor, changes: unknown, reaso
   if (String(row.cells[14]).trim().replace(/\.$/, "").toUpperCase() === "Y" && upstreamChanged && next[14] === row.cells[14]) throw new Error("QA release must be reopened before changing approved batch details or checks.");
   if (entries.some(([key]) => key === "14")) next[15] = next[14] === "Y" ? actor.name : "";
   if (next[16] === "D" && entries.some(([key]) => key === "16") && String(next[14]).trim().replace(/\.$/, "").toUpperCase() !== "Y") throw new Error("QA release is required before warehouse dispatch.");
-  if (typeof next[0] !== "string" || !next[0].trim() || typeof next[4] !== "string" || !next[4].trim()) throw new Error("Batch No and Product are required.");
+  const hasBatch = (typeof next[0] === "string" && !!next[0].trim()) || (typeof next[0] === "number" && Number.isFinite(next[0]));
+  if ((creating || entries.some(([key]) => key === "0")) && !hasBatch) throw new Error("Batch No is required.");
+  if ((creating || entries.some(([key]) => key === "4")) && (typeof next[4] !== "string" || !next[4].trim())) throw new Error("Product is required.");
   return next;
 }

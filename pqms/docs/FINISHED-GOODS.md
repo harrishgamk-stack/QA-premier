@@ -25,6 +25,7 @@ All authorized tracking users can view the shared list. Edits are restricted to 
 - Historical months use their original header positions and layouts. New months use the latest workbook layout, including the blue and purple ownership bands. Columns, merges, widths, body styles, typed dates and duplicate batch rows are preserved. Printing fits the sheet width with repeating headers.
 - Import detects monthly tab names and the original Batch No, Product, release and warehouse headers. Confirm the workbook year before importing. Formula cells are imported as their saved results rather than executable formulas.
 - Import chunks are atomic and identified by the file's SHA-256 and source row. Retry the same file to resume without duplicates. Another file cannot overwrite an occupied month. A month being imported is locked against new manual entries until its expected source count is complete.
+- Historical numeric batch identifiers remain numeric. An existing blank batch cell is preserved during unrelated permitted edits; new or explicitly changed identifiers must be populated. This compatibility rule is enforced by `20261216130753_fg_preserve_legacy_batch_identifiers.sql` as well as the command backend.
 - Downloads reject a concurrent tracking change between pages rather than silently mixing revisions. Refresh and retry the download if this happens.
 
 ## Database and backend
