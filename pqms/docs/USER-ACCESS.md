@@ -1,0 +1,9 @@
+# User access
+
+The live User access page is available to Administrators and accounts with the protected `profiles.can_manage_users` permission. Harrish remains Administrator and KJ is delegated User Access. Roles still control the maximum incoming-material operations; plant grants scope their data. Optional operation restrictions can further deny action groups. Finished Goods sections independently control the four coloured worksheet bands, including release through Approved By and Warehouse.
+
+Each edit requires a reason and current access version. The service-only `pqms_update_user_access` function applies role, plants, department, sections and operation restrictions atomically and appends a private immutable audit record. Rights are read from the database on each backend request. User metadata cannot grant access. Managers cannot edit their own access; delegated managers cannot change Administrator accounts or delegate User Access. An Administrator can assign the manager flag to another account.
+
+Every signed-in user has a Change password option. Passwords are sent directly to Supabase Auth over HTTPS and are never saved in application tables, source code, audit payloads or public assets. Initial staff credentials are provisioned separately through the Auth Admin API, as explicitly requested by the owner. No passwords are included in this repository. Harrish's existing password is preserved.
+
+The fifth migration adds the protected manager flag, an access version, the service-only atomic update function and the RLS-protected audit table. Verify with `npm test`, `npm run db:check` and `npm run typecheck`.

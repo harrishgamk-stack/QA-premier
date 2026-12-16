@@ -16,6 +16,7 @@ import {
   FlaskConical,
   HelpCircle,
   LayoutDashboard,
+  KeyRound,
   LogOut,
   Menu,
   Package,
@@ -29,6 +30,7 @@ import {
   ShieldCheck,
   Truck,
   Upload,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -62,6 +64,8 @@ import { ThemeToggle } from "./theme-toggle";
 import { AccountSetup } from "./account-setup";
 import { FinishedGoodsPage } from "./finished-goods";
 import { fgStaffSeed } from "@/lib/fg-model";
+import { canManageAccess } from "@/lib/access-domain";
+import { UserAccessPage, ChangePasswordDialog } from "./user-access";
 
 const allDemoActors: Actor[] = [...demoActors, ...fgStaffSeed.map((person) => ({ id: `demo-fg-${person.staff_id}`, name: `${person.name} (demo)`, role: "Finished Goods" as const, plants: [], finishedGoods: { staffId: person.staff_id, department: person.department, sections: person.sections } }))];
 
@@ -95,6 +99,7 @@ const sections = [
       ["Material specifications", BookOpen],
       ["Reports & analytics", FileBarChart2],
       ["Administration", Settings2],
+      ["User access", Users],
     ],
   },
 ] as const;
@@ -117,7 +122,8 @@ export default function Workspace() {
     [searchOpen, setSearchOpen] = useState(false),
     [search, setSearch] = useState(""),
     [trace, setTrace] = useState(""),
-    [help, setHelp] = useState(false);
+    [help, setHelp] = useState(false),
+    [passwordOpen, setPasswordOpen] = useState(false);
   const stateRef = useRef(state),
     actorRef = useRef(actor),
     busyRef = useRef(false);
@@ -304,9 +310,9 @@ export default function Workspace() {
       (!l.sap && l.status === "Approved"),
   );
   const isWarehouse = actor.role === "Warehouse";
-  const availableSections = sections.filter((section) => actor.role === "Finished Goods" ? section.group === "FINISHED GOODS" : section.group !== "FINISHED GOODS" || !!actor.finishedGoods || ["Administrator", "QA Manager", "Plant Manager"].includes(actor.role));
+  const availableSections = sections.map(section => ({ ...section, items: section.items.filter(([name]) => name === "User access" ? canManageAccess(actor) : actor.role === "Finished Goods" ? section.group === "FINISHED GOODS" : section.group !== "FINISHED GOODS" || !!actor.finishedGoods || ["Administrator", "QA Manager", "Plant Manager"].includes(actor.role)) })).filter(section => section.items.length);
   const nav = (name: string) => {
-    setPage(actor.role === "Finished Goods" ? "Approval tracking list" : name);
+    setPage(name === "User access" && canManageAccess(actor) ? name : actor.role === "Finished Goods" ? "Approval tracking list" : name);
     setSearch("");
   };
   const queueTitles: Record<string, string> = {
@@ -405,6 +411,7 @@ export default function Workspace() {
             <HelpCircle size={18} />
             <span>Help & workflow guide</span>
           </button>
+          {isLive && <button className="nav-item" onClick={() => setPasswordOpen(true)}><KeyRound size={18} /><span>Change password</span></button>}
           <div className="sidebar-user">
             <div className="avatar">
               {actor.role === "QA Manager"
@@ -452,7 +459,7 @@ export default function Workspace() {
           </div>
           <div className="topbar-right">
             <ThemeToggle />
-            {page !== "Approval tracking list" && <button
+            {!["Approval tracking list", "User access"].includes(page) && <button
               className="global-search"
               onClick={() => setSearchOpen(true)}
             >
@@ -460,7 +467,7 @@ export default function Workspace() {
               <span>Find a material…</span>
               <kbd>⌕</kbd>
             </button>}
-            {page !== "Approval tracking list" && <Select
+            {!["Approval tracking list", "User access"].includes(page) && <Select
               className="plant-select"
               aria-label="Plant filter"
               value={plant}
@@ -523,7 +530,7 @@ export default function Workspace() {
               <Button onClick={() => load(actor)}>Retry workspace load</Button>
             </div>
           )}
-          {page === "Approval tracking list" ? <FinishedGoodsPage actor={actor} notify={notify} /> : page === "Overview" ? (
+          {page === "User access" ? <UserAccessPage actor={actor} notify={notify} /> : page === "Approval tracking list" ? <FinishedGoodsPage actor={actor} notify={notify} /> : page === "Overview" ? (
             <>
               <div className="page-heading overview-heading">
                 <div>
@@ -1068,6 +1075,7 @@ export default function Workspace() {
           />
         )}
       </Modal>
+      {isLive && <ChangePasswordDialog open={passwordOpen} close={() => setPasswordOpen(false)} notify={notify} />}
       <Modal
         open={help}
         onOpenChange={setHelp}

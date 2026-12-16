@@ -1,5 +1,7 @@
 # PQMS delivery
 
+User Access is available to Harrish and delegated manager KJ, with role, plant, operation and Finished Goods section controls. Every live account has a Change password option. See [USER-ACCESS.md](USER-ACCESS.md) for permission boundaries and validation.
+
 Published on 9 December 2026. Supabase connection activated on 16 December 2026.
 
 - Vercel: https://qa-premier-centre-group.vercel.app

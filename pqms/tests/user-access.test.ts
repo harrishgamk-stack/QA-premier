@@ -1,0 +1,24 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { validateAccessChange, canManageAccess, type AccessUser } from "../src/lib/access-domain";
+import type { Actor } from "../src/lib/model";
+const owner: Actor = { id: "owner", name: "Harrish", role: "Administrator", plants: ["Plant A", "Plant C"] };
+const kj: Actor = { id: "kj", name: "KJ", role: "Finished Goods", plants: [], canManageUsers: true };
+const staff: AccessUser = { id: "ira", name: "Ira", email: "ira@pc.my", role: "Finished Goods", active: true, canManageUsers: false, plants: [], deniedCommands: [], version: 1, finishedGoods: { department: "Warehouse", sections: ["warehouse"] } };
+test("KJ can assign staff roles and section permissions without acquiring Administrator privileges", () => {
+  const change = { ...staff, reason: "Assign the approval checks", finishedGoods: { department: "QA" as const, sections: ["checks" as const] } };
+  assert.equal(validateAccessChange(kj, staff, change).finishedGoods?.sections[0], "checks");
+  assert.throws(() => validateAccessChange(kj, staff, { ...change, role: "Administrator", plants: ["A"] }), /Only an Administrator/);
+  assert.throws(() => validateAccessChange(kj, staff, { ...change, canManageUsers: true }), /Only an Administrator/);
+  assert.equal(validateAccessChange(owner, staff, { ...change, canManageUsers: true }).canManageUsers, true);
+});
+test("User access rejects unauthorized managers, self changes, stale edits and invalid scope", () => {
+  const input = { ...staff, reason: "Update staff permissions" };
+  assert(!canManageAccess({ ...kj, canManageUsers: false }));
+  assert.throws(() => validateAccessChange({ ...kj, canManageUsers: false }, staff, input), /permission is required/);
+  assert.throws(() => validateAccessChange({ ...owner, id: staff.id }, staff, input), /own permissions/);
+  assert.throws(() => validateAccessChange(kj, staff, { ...input, version: 0 }), /changed/);
+  assert.throws(() => validateAccessChange(kj, staff, { ...input, role: "QA Inspector", plants: [] }), /at least one plant/);
+  assert.throws(() => validateAccessChange(kj, staff, { ...input, deniedCommands: ["grant-admin"] }), /valid operation/);
+  assert.throws(() => validateAccessChange(kj, staff, { ...input, reason: "" }), /reason/);
+});

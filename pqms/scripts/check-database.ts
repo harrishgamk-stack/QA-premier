@@ -301,6 +301,28 @@ grant usage on schema public,auth,storage to authenticated,anon,service_role;gra
   const retry = await db.query<{ result: { imported: number } }>("select public.fg_import_rows($1,'2026-12',$2::jsonb,$3,'synthetic.xlsx','DEC',2) as result", [fgAdminId, JSON.stringify(importFixture), "0".repeat(64)]);
   assert.equal(retry.rows[0].result.imported, 0);
   console.log("PASS: historical blank/numeric batch identifiers remain unchanged during warehouse edits and import retries do not overwrite updates.");
+  await db.exec("reset role");
+  await db.query("update public.profiles set can_manage_users=true where id=$1", [kjId]);
+  const accessChange = { id: iraId, role: "Finished Goods", active: true, canManageUsers: false, plants: [], deniedCommands: [], version: 1, finishedGoods: { department: "Warehouse", sections: [] }, reason: "Make warehouse view only" };
+  await db.exec("set role authenticated");
+  await assert.rejects(() => db.query("select public.pqms_update_user_access($1,$2::jsonb)", [kjId, JSON.stringify(accessChange)]), /permission denied/);
+  await db.exec("set role service_role");
+  await assert.rejects(() => db.query("select public.pqms_update_user_access($1,$2::jsonb)", [iraId, JSON.stringify({ ...accessChange, id: kjId })]), /User Access permission/);
+  await assert.rejects(() => db.query("select public.pqms_update_user_access($1,$2::jsonb)", [kjId, JSON.stringify({ ...accessChange, role: "Administrator", plants: ["A"] })]), /Only an Administrator/);
+  await assert.rejects(() => db.query("select public.pqms_update_user_access($1,$2::jsonb)", [kjId, JSON.stringify({ ...accessChange, id: kjId })]), /own permissions/);
+  await db.query("select public.pqms_update_user_access($1,$2::jsonb)", [kjId, JSON.stringify(accessChange)]);
+  await assert.rejects(() => db.query("select public.pqms_update_user_access($1,$2::jsonb)", [kjId, JSON.stringify(accessChange)]), /changed/);
+  const revoked = [...dispatched]; revoked[18] = "DENIED-DO";
+  await assert.rejects(() => db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,3,$3,'Revoked warehouse access')", [fgId, JSON.stringify(revoked), iraId]), /another department/);
+  const accessRows = await db.query<{ count: number }>("select count(*)::int as count from public.user_access_audit");
+  assert.equal(accessRows.rows[0].count, 1);
+  await assert.rejects(() => db.query("update public.user_access_audit set reason='tampered'"), /permission denied/);
+  await db.query("select public.pqms_update_user_access($1,$2::jsonb)", [fgAdminId, JSON.stringify({ ...accessChange, version: 2, role: "QA Inspector", plants: ["A"], deniedCommands: ["verify"], canManageUsers: true, reason: "Assign incoming QA with restrictions" })]);
+  const roleChange = await db.query<{ role_id: string; access_version: number; can_manage_users: boolean }>("select role_id,access_version,can_manage_users from public.profiles where id=$1", [iraId]);
+  assert.deepEqual(roleChange.rows[0], { role_id: "QA Inspector", access_version: 3, can_manage_users: true });
+  const deniedOperation = await db.query<{ allowed: boolean }>("select allowed from public.user_permissions where user_id=$1 and permission='verify'", [iraId]);
+  assert.equal(deniedOperation.rows[0].allowed, false);
+  console.log("PASS: User Access enforces delegation, Administrator boundaries, self-change protection, atomic updates, immediate section revocation, operation restrictions, stale-edit rejection and private immutable history.");
   await db.close();
 }
 main().catch((e) => {

@@ -22,6 +22,7 @@ export interface Actor {
   name: string;
   role: Role;
   plants: Plant[];
+  canManageUsers?: boolean;
   finishedGoods?: { staffId: string; department: "QA" | "Warehouse"; sections: ("intake" | "checks" | "release" | "warehouse")[] };
 }
 export interface Parameter {

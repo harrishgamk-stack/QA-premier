@@ -1,0 +1,10 @@
+.access-overview { display:flex; align-items:center; gap:14px; padding:20px; border:1px solid var(--border); background:var(--surface,#fff); border-radius:14px; margin-bottom:24px; }
+.access-overview p,.access-password-note p { margin:5px 0 0; color:var(--text-secondary,var(--muted)); font-size:13px; line-height:1.6; }
+.access-search { width:min(320px,100%); }
+.access-form-grid,.access-check-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.access-permission-group { border:1px solid var(--border); border-radius:10px; padding:16px; margin:18px 0; }
+.access-permission-group legend { font-weight:700; padding:0 6px; }
+.access-check { display:flex; align-items:center; gap:9px; font-size:13px; line-height:1.5; margin:8px 0; cursor:pointer; }
+.access-check input { width:16px; height:16px; accent-color:var(--green); flex-shrink:0; }
+.access-password-note { display:flex; gap:12px; align-items:center; margin-bottom:22px; }
+@media(max-width:640px) { .access-form-grid,.access-check-grid { grid-template-columns:1fr; } }

@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 import { execute, visibleState } from "../_shared/engine.ts";
 import type { Actor, State } from "../_shared/model.ts";
 import { handleFinishedGoods } from "./fg.ts";
+import { handleUserAccess } from "./access.ts";
 
 // Supabase injects server credentials into the Edge runtime, never the frontend.
 const url = Deno.env.get("SUPABASE_URL")!;
@@ -58,7 +59,7 @@ Deno.serve(async (req) => {
       );
     const { data: profile, error: profileError } = await db
       .from("profiles")
-      .select("id,display_name,role_id,active")
+      .select("id,display_name,role_id,active,can_manage_users")
       .eq("id", user.id)
       .single();
     if (profileError || !profile?.active)
@@ -77,10 +78,12 @@ Deno.serve(async (req) => {
       name: profile.display_name,
       role: profile.role_id,
       plants: (grants || []).map((g) => (g.plant_id === "A" ? "Plant A" : "Plant C")),
+      canManageUsers: profile.can_manage_users,
     };
     const { data: fgStaff, error: fgStaffError } = await db.from("fg_staff").select("staff_id,department,sections").eq("user_id", user.id).eq("active", true).maybeSingle();
     if (fgStaffError) throw new Error("Finished Goods repository is unavailable. Apply the database migration.");
     if (fgStaff) actor.finishedGoods = { staffId: fgStaff.staff_id, department: fgStaff.department, sections: fgStaff.sections };
+    if (new URL(req.url).searchParams.get("module") === "access") return await handleUserAccess(req, db, actor, respond);
     if (new URL(req.url).searchParams.get("module") === "fg") return await handleFinishedGoods(req, db, actor, respond);
     const { data: row, error: readError } = await db
       .from("workflow_state")
