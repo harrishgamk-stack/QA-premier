@@ -1,6 +1,16 @@
 .access-overview { display:flex; align-items:center; gap:14px; padding:20px; border:1px solid var(--border); background:var(--surface,#fff); border-radius:14px; margin-bottom:24px; }
 .access-overview p,.access-password-note p { margin:5px 0 0; color:var(--text-secondary,var(--muted)); font-size:13px; line-height:1.6; }
 .access-search { width:min(320px,100%); }
+.access-table { table-layout:fixed; min-width:900px; white-space:normal; }
+.access-table th,.access-table td { padding:14px 12px; overflow-wrap:anywhere; }
+.access-table th:first-child,.access-table td:first-child { position:sticky; left:0; z-index:1; background:var(--surface,#fff); }
+.access-table th:nth-child(1) { width:18%; }
+.access-table th:nth-child(2) { width:14%; }
+.access-table th:nth-child(3) { width:16%; }
+.access-table th:nth-child(4) { width:10%; }
+.access-table th:nth-child(5) { width:20%; }
+.access-table th:nth-child(6) { width:9%; }
+.access-table th:nth-child(7) { width:13%; }
 .access-form-grid,.access-check-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
 .access-permission-group { border:1px solid var(--border); border-radius:10px; padding:16px; margin:18px 0; }
 .access-permission-group legend { font-weight:700; padding:0 6px; }
