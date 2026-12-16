@@ -1,0 +1,300 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFile, readdir } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { execute } from "../src/lib/engine";
+import { emptyState, Actor } from "../src/lib/model";
+async function main() {
+  const db = new PGlite();
+  await db.exec(`create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;
+create schema auth;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);alter table storage.objects enable row level security;
+create function storage.foldername(text) returns text[] language sql immutable as $$ select string_to_array(regexp_replace($1,'/[^/]+$',''),'/') $$;
+grant usage on schema public,auth,storage to authenticated,anon,service_role;grant select,insert on storage.objects to authenticated;`);
+  const files = (await readdir("supabase/migrations"))
+    .filter((x) => x.endsWith(".sql"))
+    .sort();
+  for (const f of files)
+    await db.exec(await readFile(`supabase/migrations/${f}`, "utf8"));
+  console.log("PASS: migration applies on PostgreSQL (PGlite).");
+  const tables = await db.query<{ tablename: string; rowsecurity: boolean }>(
+    `select tablename,rowsecurity from pg_tables where schemaname='public'`,
+  );
+  assert(tables.rows.length >= 35);
+  assert(tables.rows.every((t) => t.rowsecurity));
+  console.log(
+    `PASS: RLS enabled on all ${tables.rows.length} application tables.`,
+  );
+  const actor: Actor = {
+    id: "11111111-1111-4111-8111-111111111111",
+    name: "Database Test Warehouse",
+    role: "Warehouse",
+    plants: ["Plant A"],
+  };
+  await db.query(`insert into auth.users values($1);`, [actor.id]);
+  await db.query(
+    `insert into public.profiles(id,display_name,role_id) values($1,$2,$3)`,
+    [actor.id, actor.name, actor.role],
+  );
+  await db.query(`insert into public.user_plant_access values($1,'A')`, [
+    actor.id,
+  ]);
+  await db.exec("set role authenticated");
+  await assert.rejects(
+    () => db.query("select * from public.workflow_state"),
+    /permission denied/,
+  );
+  await assert.rejects(
+    () => db.query(`select public.pqms_commit(0,'{}',$1)`, [actor.id]),
+    /permission denied/,
+  );
+  await db.exec("reset role");
+  console.log(
+    "PASS: authenticated clients cannot read raw repository state or invoke privileged writes.",
+  );
+  const s = execute(emptyState(), actor, {
+    type: "register",
+    data: {
+      grn: "DB-TEST-GRN",
+      line: "10",
+      deliveryOrder: "DB-TEST-DO",
+      code: "DB-MAT",
+      name: "Database fixture",
+      category: "RM",
+      supplier: "Database fixture supplier",
+      batch: "DB-BATCH",
+      quantity: 100,
+      uom: "kg",
+      received: "2026-12-09",
+      manufactured: "2026-12-01",
+      plant: "Plant A",
+      coa: true,
+    },
+  });
+  await db.exec("set role service_role");
+  await db.query("select public.pqms_commit($1,$2,$3)", [
+    0,
+    JSON.stringify(s),
+    actor.id,
+  ]);
+  let rows = await db.query<{ count: number }>(
+    "select count(*)::int as count from public.inspection_lots",
+  );
+  assert.equal(rows.rows[0].count, 1);
+  rows = await db.query<{ count: number }>(
+    "select count(*)::int as count from public.audit_logs",
+  );
+  assert.equal(rows.rows[0].count, 1);
+  console.log(
+    "PASS: atomic command projects receipt, line, batch, inspection, attempt and audit records.",
+  );
+  await assert.rejects(
+    () =>
+      db.query("select public.pqms_commit($1,$2,$3)", [
+        0,
+        JSON.stringify(s),
+        actor.id,
+      ]),
+    /Workspace changed/,
+  );
+  await assert.rejects(
+    () => db.query(`update public.audit_logs set reason='tamper'`),
+    /append-only/,
+  );
+  console.log(
+    "PASS: stale concurrent writes and audit tampering are rejected.",
+  );
+  await db.exec("reset role");
+  await db.query(`select set_config('request.jwt.claim.sub',$1,false)`, [
+    actor.id,
+  ]);
+  await db.exec("set role authenticated");
+  const grants = await db.query<{ a: boolean; c: boolean }>(
+    `select private.can_access_plant('A') a,private.can_access_plant('C') c`,
+  );
+  assert.equal(grants.rows[0].a, true);
+  assert.equal(grants.rows[0].c, false);
+  await db.query(
+    `insert into storage.objects(bucket_id,name) values('qa-documents','A/test-file')`,
+  );
+  await assert.rejects(
+    () =>
+      db.query(
+        `insert into storage.objects(bucket_id,name) values('qa-documents','C/test-file')`,
+      ),
+    /row-level security/,
+  );
+  console.log("PASS: private storage enforces plant upload restrictions.");
+  await db.exec("reset role");
+  const manager: Actor = {
+    ...actor,
+    id: "22222222-2222-4222-8222-222222222222",
+    name: "Database Test QA Manager",
+    role: "QA Manager",
+  };
+  const inspector: Actor = {
+    ...actor,
+    id: "33333333-3333-4333-8333-333333333333",
+    name: "Database Test QA Inspector",
+    role: "QA Inspector",
+  };
+  for (const user of [manager, inspector]) {
+    await db.query("insert into auth.users values($1)", [user.id]);
+    await db.query(
+      "insert into public.profiles(id,display_name,role_id) values($1,$2,$3)",
+      [user.id, user.name, user.role],
+    );
+    await db.query(`insert into public.user_plant_access values($1,'A')`, [
+      user.id,
+    ]);
+  }
+  let live = s;
+  async function command(
+    user: Actor,
+    type: string,
+    id?: string,
+    data?: Record<string, unknown>,
+  ) {
+    const next = execute(live, user, { type, id, data });
+    await db.exec("set role service_role");
+    await db.query("select public.pqms_commit($1,$2,$3)", [
+      live.version,
+      JSON.stringify(next),
+      user.id,
+    ]);
+    await db.exec("reset role");
+    live = next;
+  }
+  await command(inspector, "create-spec", undefined, {
+    code: "DB-MAT",
+    name: "Database fixture",
+    supplier: "Database fixture supplier",
+    category: "RM",
+    effective: "2026-01-01",
+    reference: "Database test fixture only",
+    parameters: [
+      {
+        id: "ph",
+        name: "pH",
+        group: "Laboratory",
+        kind: "number",
+        min: 6,
+        max: 8,
+        samples: 1,
+        unit: "pH",
+        required: true,
+        method: "Meter",
+        reference: "SYNTHETIC TEST",
+      },
+    ],
+  });
+  const specId = live.specs[0].id,
+    lotId = live.lots[0].id;
+  await command(inspector, "submit-spec", specId);
+  await command(manager, "approve-spec", specId);
+  await command(inspector, "verify", lotId, {
+    checks: live.lots[0].documents.map((d) => ({ ...d, result: "Verified" })),
+  });
+  await command(inspector, "start", lotId);
+  await command(inspector, "save-results", lotId, {
+    readings: [
+      {
+        parameterId: "ph",
+        values: ["7"],
+        equipment: "DB-EQ-1",
+        remarks: "Test fixture",
+      },
+    ],
+    defects: [],
+    attributeChecked: false,
+  });
+  await command(inspector, "submit", lotId);
+  await command(inspector, "disposition", lotId, {
+    disposition: "Approved",
+    acceptedQuantity: 100,
+  });
+  await command(inspector, "issue-stickers", lotId, { count: 2, unit: "Drum" });
+  await command(inspector, "apply-stickers", lotId);
+  await command(actor, "sap-release", lotId, {
+    reference: "DB-TEST-SAP",
+    evidence: "Synthetic manual confirmation",
+  });
+  await command(actor, "warehouse-release", lotId, { reference: "DB-TEST-WH" });
+  const normalized = await db.query<{
+    measurements: number;
+    reviews: number;
+    dispositions: number;
+    stickers: number;
+    sap: number;
+    warehouse: number;
+  }>(
+    `select (select count(*) from public.sample_measurements where is_current)::int measurements,(select count(*) from public.inspection_reviews)::int reviews,(select count(*) from public.material_dispositions)::int dispositions,(select count(*) from public.approved_stickers)::int stickers,(select count(*) from public.sap_release_records)::int sap,(select count(*) from public.warehouse_release_records)::int warehouse`,
+  );
+  assert.deepEqual(normalized.rows[0], {
+    measurements: 1,
+    reviews: 1,
+    dispositions: 1,
+    stickers: 2,
+    sap: 1,
+    warehouse: 1,
+  });
+  console.log(
+    "PASS: full RM workflow persists approved specifications, measurements, review, stickers, SAP and warehouse release.",
+  );
+  await db.exec("set role service_role");
+  await assert.rejects(
+    () =>
+      db.query(
+        `update public.inspection_attempts set payload=jsonb_set(payload,'{reason}','"tampered"')`,
+      ),
+    /immutable/,
+  );
+  await assert.rejects(
+    () =>
+      db.query(
+        `update public.specification_versions set payload=jsonb_set(payload,'{name}','"tampered"')`,
+      ),
+    /immutable/,
+  );
+  console.log(
+    "PASS: PostgreSQL blocks changes to completed attempts and approved specification content.",
+  );
+  await db.exec("reset role");
+  const kjId = "aaaaaaaa-2222-4222-8222-222222222222", iraId = "bbbbbbbb-3333-4333-8333-333333333333", fgId = "cccccccc-4444-4444-8444-444444444444";
+  await db.query("insert into auth.users values($1),($2)", [kjId, iraId]);
+  await db.query("insert into public.profiles(id,display_name,role_id) values($1,'KJ','Finished Goods'),($2,'Ira','Finished Goods')", [kjId, iraId]);
+  await db.query("update public.fg_staff set user_id=$1 where staff_id='kj'", [kjId]);
+  await db.query("update public.fg_staff set user_id=$1 where staff_id='ira'", [iraId]);
+  const fgCells = Array(19).fill(""); fgCells[0] = "FG-DATABASE-TEST"; fgCells[4] = "Synthetic database test product";
+  await db.exec("set role authenticated");
+  await assert.rejects(() => db.query("select cells from public.fg_tracking_rows"), /permission denied/);
+  await assert.rejects(() => db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,0,$3,'Create')", [fgId, JSON.stringify(fgCells), kjId]), /permission denied/);
+  await db.exec("set role service_role");
+  await db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,0,$3,'Create')", [fgId, JSON.stringify(fgCells), kjId]);
+  const warehouse = [...fgCells]; warehouse[16] = "D";
+  await assert.rejects(() => db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,1,$3,'Dispatch')", [fgId, JSON.stringify(warehouse), kjId]), /another department/);
+  await assert.rejects(() => db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,1,$3,'Dispatch')", [fgId, JSON.stringify(warehouse), iraId]), /QA release/);
+  const approved = [...fgCells]; approved[14] = "Y"; approved[15] = "KJ";
+  await db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,1,$3,'Reviewed by KJ')", [fgId, JSON.stringify(approved), kjId]);
+  const dispatched = [...approved]; dispatched[16] = "D"; dispatched[18] = "DO-FG-TEST";
+  await db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,2,$3,'Warehouse dispatch')", [fgId, JSON.stringify(dispatched), iraId]);
+  await assert.rejects(() => db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,2,$3,'Stale dispatch')", [fgId, JSON.stringify(dispatched), iraId]), /changed/);
+  await assert.rejects(() => db.query("update public.fg_tracking_audit set reason='tampered'"), /permission denied/);
+  const fgResult = await db.query<{ cells: unknown[]; version: number }>("select cells,version from public.fg_tracking_rows where id=$1", [fgId]);
+  assert.equal(fgResult.rows[0].cells[15], "KJ"); assert.equal(fgResult.rows[0].version, 3);
+  console.log("PASS: Finished Goods enforces named section boundaries, signed release, warehouse release order, optimistic concurrency and private append-only audit.");
+  await db.close();
+}
+main().catch((e) => {
+  console.error(e.message);
+  console.error({
+    code: e.code,
+    position: e.position,
+    where: e.where,
+    detail: e.detail,
+  });
+  if (e.query && e.position) {
+    const at = Number(e.position);
+    console.error(e.query.slice(Math.max(0, at - 150), at + 150));
+  }
+  process.exitCode = 1;
+});

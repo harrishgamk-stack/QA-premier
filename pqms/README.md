@@ -6,7 +6,7 @@ Phase 1 application for Premier Centre Group, Plant A and Plant C. Built with Ne
 
 ## Open the application
 
-The published private demo URL is recorded in `docs/DELIVERY.md` after publication. The default build runs **demonstration mode**. All initial records, specifications, approvals, print history and manual SAP references are synthetic. They are labeled throughout the application. Changes persist in this browser and do not synchronize to other browsers or users. Use only sample files in demo mode.
+The [live application](https://qa-premier-centre-group.vercel.app) uses Supabase sign-in. Deployment details are recorded in [DELIVERY.md](docs/DELIVERY.md). A fresh source checkout defaults to **demonstration mode** unless configured for live mode. Demo records are synthetic, persist in the current browser, and do not synchronize to other users. Use only sample files in demo mode.
 
 For local development on Windows or Linux with Node 24:
 
@@ -31,9 +31,11 @@ Open `http://127.0.0.1:3100`. Use the demo role selector to test Warehouse, QA I
 - Separate sticker-application acknowledgment, manual SAP release confirmation and warehouse release.
 - NCR containment, corrective notes, manager-authorized closure and material traceability.
 - Excel/CSV exports, digital form PDF working copies and analytics derived from workspace records.
-- Supabase Auth, private storage, normalized Postgres migrations, Edge command validation and audit infrastructure prepared for deployment.
+- Finished Goods approval tracking with the original nineteen columns, named QA/warehouse edit boundaries, monthly continuation and inclusive month-range Excel downloads.
+- Administrator workbook import with source hashes, safe retries, preserved duplicate batches, and private staff password-setup links.
+- Deployed Supabase Auth, private storage, normalized Postgres migrations, Edge command validation and audit infrastructure.
 
-The source mapping, architecture, state machine, role matrix and implementation plan are in [BUILD-PLAN.md](docs/BUILD-PLAN.md). Future IPQC, finished goods, COA and outgoing QA modules are deliberately not operational Phase 1 workflows. AI is disabled; there are no external AI requests. There is no live SAP connector.
+The source mapping, architecture, state machine, role matrix and implementation plan are in [BUILD-PLAN.md](docs/BUILD-PLAN.md). Finished Goods tracking and staff access are documented in [FINISHED-GOODS.md](docs/FINISHED-GOODS.md). IPQC, COA and broader outgoing QA modules remain future work. AI is disabled; there are no external AI requests. There is no live SAP connector.
 
 ## Live Supabase connection
 

@@ -1,0 +1,6 @@
+project_id = "premier-quality-management"
+
+[functions.pqms]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/pqms/index.ts"

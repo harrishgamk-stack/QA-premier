@@ -1,5 +1,9 @@
 # Validation evidence
 
+Finished Goods update, 16 December 2026: all 39 automated tests pass. Database checks cover the 39 RLS-enabled tables, named FG section boundaries, signed QA release, warehouse release order, rejected stale edits and private append-only history. The complete supplied workbook round-trips all nineteen values in every tracking row, retaining monthly assignment, duplicates and date types. The public blank template was checked to exclude source tracking records and source comments.
+
+Browser verification covered KJ's QA inputs and account-derived approver, warehouse-only editing, Sabrina's locked approval/release controls, and a successful December-to-February Excel download. Live Supabase checks signed in the real KJ, Sabrina and Ira accounts, confirmed their protected grants, rejected cross-section update attempts, and verified the original rows and versions were unchanged. All ten requested staff profiles are linked to Auth accounts. Historical imports reconcile per month; a repeat chunk adds no duplicate rows. Anonymous tracking-table access is denied.
+
 Validated on 9 December 2026 using synthetic test data.
 
 Theme update: reviewed the dark dashboard and inspection drawer, confirmed light/dark switching and persistence after reload, and checked the mobile toggle and layout. SVG charts follow the selected palette. Browser console reported no errors during these checks. No business workflow or stored inspection data was changed by the theme update.

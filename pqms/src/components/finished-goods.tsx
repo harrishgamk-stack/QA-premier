@@ -1,0 +1,140 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight, Download, Eye, LockKeyhole, Plus, RefreshCw, Search, ShieldCheck, Upload, Users } from "lucide-react";
+import type { Actor } from "@/lib/model";
+import { fgCanEdit, fgCellText, fgColumns, fgSections, type FgAudit, type FgCell, type FgMonth, type FgRow, type FgStaff } from "@/lib/fg-model";
+import { fgMonthsBetween } from "@/lib/fg-domain";
+import { fgExportRows, fgRequest } from "@/lib/fg-repository";
+import { createFgWorkbook, parseFgWorkbook, type FgImportedMonth } from "@/lib/fg-workbook";
+import { isLive } from "@/lib/repository";
+import { Badge, Button, Empty, Field, Modal } from "./ui";
+
+const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+const message = (reason: unknown) => reason instanceof Error ? reason.message : "The operation could not be completed.";
+type Notify = (message: string, error?: boolean) => void;
+
+export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Notify }) {
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [months, setMonths] = useState<FgMonth[]>([]), [rows, setRows] = useState<FgRow[]>([]), [count, setCount] = useState(0);
+  const [page, setPage] = useState(1), [search, setSearch] = useState(""), [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true), [error, setError] = useState(""), [revision, setRevision] = useState(0);
+  const [editor, setEditor] = useState<FgRow | "new" | null>(null), [downloading, setDownloading] = useState(false), [exportOpen, setExportOpen] = useState(false);
+  const [from, setFrom] = useState(month), [to, setTo] = useState(month), [importOpen, setImportOpen] = useState(false), [staffOpen, setStaffOpen] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => { setQuery(search); setPage(1); }, 300); return () => clearTimeout(timer); }, [search]);
+  useEffect(() => {
+    let active = true; setLoading(true); setError("");
+    fgRequest<{ rows: FgRow[]; count: number }>(actor, "list", { month, search: query, page: String(page) }).then((data) => { if (active) { setRows(data.rows); setCount(data.count); } }).catch((reason) => { if (active) setError(message(reason)); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [actor, month, page, query, revision]);
+  useEffect(() => {
+    let active = true;
+    fgRequest<{ months: FgMonth[] }>(actor, "months").then((data) => { if (active) setMonths(data.months); }).catch((reason) => { if (active) setError(message(reason)); });
+    return () => { active = false; };
+  }, [actor, revision]);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  const chooseMonth = (value: string) => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) { setMonth(value); setPage(1); } };
+  const stepMonth = (step: number) => { const date = new Date(`${month}-01T00:00:00Z`); date.setUTCMonth(date.getUTCMonth() + step); chooseMonth(date.toISOString().slice(0, 7)); };
+  const editable = fgSections.filter((section) => actor.finishedGoods?.sections.includes(section.id));
+  return <div className="fg-page">
+    <div className="page-heading fg-heading"><div><div className="eyebrow">FINISHED GOODS</div><h1>Approval tracking list</h1><p>Monthly batch testing, QA approval and warehouse tracking.</p></div>
+      <div className="actions fg-actions"><Button size="sm" onClick={() => setStaffOpen(true)}><Users size={16} />Staff access</Button>
+        {actor.role === "Administrator" && <Button size="sm" onClick={() => setImportOpen(true)}><Upload size={16} />Import Excel</Button>}
+        <Button size="sm" onClick={() => { setFrom(month); setTo(month); setExportOpen(true); }}><Download size={16} />Download Excel</Button>
+        {fgCanEdit(actor, 0) && <Button variant="primary" size="sm" onClick={() => setEditor("new")}><Plus size={16} />Add batch</Button>}
+      </div>
+    </div>
+    <section className="panel fg-panel">
+      <div className="fg-toolbar"><div className="fg-month-nav"><Button size="sm" aria-label="Previous month" onClick={() => stepMonth(-1)}><ChevronLeft size={16} /></Button><CalendarDays size={17} /><input aria-label="Tracking month" type="month" min="2000-01" max="2199-12" value={month} onChange={(event) => chooseMonth(event.target.value)} /><Button size="sm" aria-label="Next month" onClick={() => stepMonth(1)}><ChevronRight size={16} /></Button></div>
+        <label className="fg-search"><Search size={16} /><input aria-label="Search finished goods" placeholder="Search batch or product…" value={search} onChange={(event) => setSearch(event.target.value)} /></label><Button size="sm" onClick={refresh} disabled={loading} aria-label="Refresh tracking list"><RefreshCw size={16} /></Button>
+      </div>
+      <div className="fg-context"><span><strong>{monthLabel(month)}</strong> · {count.toLocaleString()} {query ? "matching " : ""}batches</span><span>{editable.length ? `You can edit: ${editable.map((section) => section.label).join(", ")}` : "Read-only access"}</span></div>
+      <div className="fg-cutoff">Micro sample cut-off: 3pm. Samples received after 3pm are tested on the next working day.</div>
+      {error ? <div className="callout danger" role="alert">{error}<Button size="sm" onClick={refresh}>Retry</Button></div> : loading ? <div className="fg-loading" role="status">Loading monthly tracking list…</div> : !rows.length ? <Empty title={query ? "No matching batches" : "No batches in this month"} description={query ? "Try another batch number or product name." : "Choose any month, including next year. New batches are saved in that month's list."} /> : <div className="fg-grid-scroll">
+        <table className="fg-table"><thead><tr className="fg-owner-row">{fgSections.map((section) => <th key={section.id} colSpan={section.to - section.from + 1} className={`fg-band-${section.tone}`}><strong>{section.label}</strong><span>{section.owners}</span></th>)}</tr>
+          <tr>{fgColumns.map((column, index) => <th key={column} className={index === 0 ? "fg-batch-column" : ""}>{column}</th>)}</tr></thead>
+          <tbody>{rows.map((row) => <tr key={row.id}>{row.cells.map((value, index) => <td key={index} className={`${index === 0 ? "fg-batch-column" : ""} ${index === 4 ? "fg-product-column" : ""}`}>
+            {index === 0 ? <button className="fg-open-row" onClick={() => setEditor(row)} aria-label={`View batch ${fgCellText(value)}`}><strong>{fgCellText(value) || "Unnamed batch"}</strong><Eye size={13} /></button> : [5, 6, 7, 8, 10, 11, 12, 13, 14, 16].includes(index) && fgCellText(value) ? <span className={`fg-value ${/^(Y\.?|Pass|D)$/i.test(fgCellText(value)) ? "fg-value-positive" : /^(N|Fail)$/i.test(fgCellText(value)) ? "fg-value-negative" : ""}`}>{fgCellText(value)}</span> : fgCellText(value) || <span className="fg-blank">—</span>}
+          </td>)}</tr>)}</tbody></table>
+      </div>}
+      <div className="fg-pagination"><span>{count ? `${(page - 1) * 50 + 1}–${Math.min(page * 50, count)} of ${count.toLocaleString()}` : "0 batches"}</span><div className="actions"><Button size="sm" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page} of {Math.max(1, Math.ceil(count / 50))}</span><Button size="sm" disabled={page * 50 >= count || loading} onClick={() => setPage(page + 1)}>Next</Button></div></div>
+    </section>
+    {editor && <FgEditor key={editor === "new" ? `new-${month}` : `${editor.id}-${editor.version}`} row={editor === "new" ? undefined : editor} month={month} actor={actor} close={() => setEditor(null)} saved={() => { setEditor(null); refresh(); notify("Finished Goods tracking saved."); }} />}
+    <Modal open={exportOpen} onOpenChange={(open) => { if (!downloading) setExportOpen(open); }} title="Download approval tracking list" description="Choose an inclusive month range. Each month is a separate Excel worksheet in the original layout.">
+      <div className="fg-form-grid"><Field label="From month"><input type="month" value={from} onChange={(event) => setFrom(event.target.value)} required /></Field><Field label="To month"><input type="month" value={to} min={from} onChange={(event) => setTo(event.target.value)} required /></Field></div>
+      <p className="fg-note">The download keeps the workbook's columns, coloured headers, merged cells and monthly sheets. Empty months are included as blank tracking lists.</p>
+      <div className="modal-actions"><Button disabled={downloading} variant="primary" onClick={async () => {
+        setDownloading(true);
+        try {
+          fgMonthsBetween(from, to);
+          const response = await fetch("/templates/finished-goods-blank.xlsx"); if (!response.ok) throw new Error("The Excel template is unavailable.");
+          const workbook = await createFgWorkbook(await fgExportRows(actor, from, to), from, to, months, await response.arrayBuffer());
+          const url = URL.createObjectURL(new Blob([new Uint8Array(await workbook.xlsx.writeBuffer())], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+          const link = document.createElement("a"); link.href = url; link.download = `FINISHED_GOOD_APPROVAL_TRACKING_${from}_TO_${to}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+          setExportOpen(false); notify("Monthly Excel tracking list downloaded.");
+        } catch (reason) { notify(message(reason), true); } finally { setDownloading(false); }
+      }}><Download size={16} />{downloading ? "Preparing Excel…" : "Download selected months"}</Button></div>
+    </Modal>
+    <FgImport open={importOpen} close={() => setImportOpen(false)} actor={actor} imported={() => { refresh(); notify("Monthly workbook records imported."); }} />
+    {staffOpen && <FgStaffAccess actor={actor} close={() => setStaffOpen(false)} notify={notify} />}
+  </div>;
+}
+
+function FgEditor({ row, month, actor, close, saved }: { row?: FgRow; month: string; actor: Actor; close: () => void; saved: () => void }) {
+  const [cells, setCells] = useState<FgCell[]>(row?.cells || Array(19).fill("")), [changes, setChanges] = useState<Record<string, FgCell>>({});
+  const [reason, setReason] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [audit, setAudit] = useState<FgAudit[]>([]);
+  useEffect(() => { if (row) fgRequest<{ audit: FgAudit[] }>(actor, "audit", { id: row.id }).then((data) => setAudit(data.audit)).catch((reason) => setError(message(reason))); }, [actor, row]);
+  const edit = (column: number, value: FgCell) => { setCells((previous) => previous.map((old, index) => index === column ? value : old)); setChanges((previous) => ({ ...previous, [column]: value })); };
+  return <Modal open onOpenChange={(open) => { if (!open && !busy) close(); }} title={row ? `Batch ${fgCellText(row.cells[0])}` : "Add finished goods batch"} description={`${monthLabel(month)} · Only your assigned sections can be changed.`} wide>
+    <form onSubmit={async (event) => {
+      event.preventDefault(); if (busy) return; setBusy(true); setError("");
+      try { await fgRequest(actor, row ? "update" : "create", {}, { id: row?.id, month, expectedVersion: row?.version, changes, reason }); saved(); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
+    }}>
+      {fgSections.map((section) => <section key={section.id} className="fg-editor-section"><div className={`fg-section-title fg-band-${section.tone}`}><div><strong>{section.label}</strong><small>{section.owners}</small></div>{!actor.finishedGoods?.sections.includes(section.id) && <LockKeyhole size={16} />}</div>
+        <div className="fg-form-grid">{fgColumns.slice(section.from, section.to + 1).map((label, offset) => {
+          const column = section.from + offset, allowed = fgCanEdit(actor, column) && column !== 15;
+          const value = cells[column], options = column >= 10 && column <= 14 ? ["", "Y", "N", "NA"] : column === 16 ? ["", "D", "ND", "P"] : column >= 5 && column <= 8 ? ["", "Pass", "Fail", "NA"] : null;
+          const isDate = [3, 9, 17].includes(column) && (value === "" || value === null || typeof value === "object");
+          return <Field key={label} label={label}>{column === 15 ? <input readOnly value={changes["14"] === "Y" ? actor.name : "14" in changes ? "" : fgCellText(value)} placeholder="Recorded when QA releases this batch" /> : options ? <select aria-label={label} value={fgCellText(value)} disabled={!allowed || busy} onChange={(event) => edit(column, event.target.value)}>{!options.includes(fgCellText(value)) && <option value={fgCellText(value)}>{fgCellText(value)}</option>}{options.map((option) => <option key={option} value={option}>{option || "—"}</option>)}</select> : <input type={isDate ? "date" : "text"} value={isDate && value && typeof value === "object" ? value.date.slice(0, 10) : fgCellText(value)} readOnly={!allowed} disabled={busy} required={!row && [0, 4].includes(column)} onChange={(event) => edit(column, isDate && event.target.value ? { date: `${event.target.value}T00:00:00.000Z` } : event.target.value)} />}</Field>;
+        })}</div></section>)}
+      {row?.source_name && <p className="fg-note">Imported from {row.source_name}, row {row.source_row}. Historical “Approved By” entries are retained as recorded in Excel.</p>}
+      {row && actor.finishedGoods && <Field label="Reason for change"><textarea value={reason} maxLength={2000} onChange={(event) => setReason(event.target.value)} required rows={2} /></Field>}
+      {error && <div className="callout danger" role="alert">{error}</div>}
+      <div className="modal-actions"><Button type="button" disabled={busy} onClick={close}>Close</Button>{actor.finishedGoods && <Button variant="primary" disabled={busy || !Object.keys(changes).length}>{busy ? "Saving…" : "Save tracking row"}</Button>}</div>
+    </form>
+    {row && <section className="fg-history"><h3>Change history</h3>{audit.length ? audit.map((entry) => <div key={entry.id}><strong>{entry.actor_name}</strong> · {entry.action}<small>{new Date(entry.created_at).toLocaleString("en-MY")} · {entry.reason}</small>{entry.before_cells && entry.after_cells && <p>{fgColumns.filter((_, index) => JSON.stringify(entry.before_cells?.[index]) !== JSON.stringify(entry.after_cells?.[index])).join(", ")}</p>}</div>) : <p>Workbook source details are preserved above. Changes made here will appear in this history.</p>}</section>}
+  </Modal>;
+}
+
+function FgImport({ open, close, actor, imported }: { open: boolean; close: () => void; actor: Actor; imported: () => void }) {
+  const [file, setFile] = useState<File>(), [year, setYear] = useState(String(new Date().getFullYear())), [parsed, setParsed] = useState<FgImportedMonth[]>([]);
+  const [error, setError] = useState(""), [progress, setProgress] = useState(""), [busy, setBusy] = useState(false);
+  const bytes = useRef<ArrayBuffer | null>(null);
+  return <Modal open={open} onOpenChange={(value) => { if (!value && !busy) close(); }} title="Import monthly tracking workbook" description="Administrator import preserves every source row, including repeated batch numbers.">
+    <Field label="Excel workbook"><input type="file" accept=".xlsx" disabled={busy} onChange={(event) => { const selected = event.target.files?.[0]; setFile(selected); setParsed([]); setError(""); if (selected?.name.match(/\b20\d{2}\b/)) setYear(selected.name.match(/\b20\d{2}\b/)![0]); }} /></Field>
+    <Field label="Workbook year"><input type="number" min={2000} max={2199} value={year} disabled={busy} onChange={(event) => { setYear(event.target.value); setParsed([]); }} /></Field>
+    <Button disabled={!file || busy || !isLive} onClick={async () => { setBusy(true); setError(""); setProgress("Inspecting workbook…"); try { if (file!.size > 20 * 1024 * 1024) throw new Error("Choose a workbook up to 20 MB."); bytes.current = await file!.arrayBuffer(); setParsed(await parseFgWorkbook(bytes.current, file!.name, Number(year))); setProgress(""); } catch (reason) { setError(message(reason)); setProgress(""); } finally { setBusy(false); } }}>Inspect workbook</Button>
+    {parsed.length > 0 && <div className="fg-import-preview">{parsed.map((item) => <div key={item.month}><strong>{monthLabel(item.month)}</strong><span>{item.rows.length.toLocaleString()} rows</span></div>)}<p>Previously imported rows from the same file are skipped. A different file cannot overwrite an existing month.</p></div>}
+    {progress && <p role="status" className="fg-note">{progress}</p>}{error && <div className="callout danger" role="alert">{error}</div>}
+    <div className="modal-actions"><Button onClick={close} disabled={busy}>Close</Button><Button variant="primary" disabled={!parsed.length || busy} onClick={async () => {
+      setBusy(true); setError("");
+      try {
+        const digest = await crypto.subtle.digest("SHA-256", bytes.current!); const hash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+        for (const item of parsed) for (let offset = 0; offset < item.rows.length; offset += 250) { setProgress(`Importing ${monthLabel(item.month)} · ${Math.min(offset + 250, item.rows.length)} / ${item.rows.length}`); await fgRequest(actor, "import", {}, { month: item.month, rows: item.rows.slice(offset, offset + 250), hash, name: file!.name, templateKey: item.templateKey, total: item.rows.length }); }
+        setProgress(""); setParsed([]); imported(); close();
+      } catch (reason) { setError(message(reason)); setProgress("You can retry the same file to resume safely."); } finally { setBusy(false); }
+    }}>{busy ? "Working…" : "Import selected workbook"}</Button></div>
+  </Modal>;
+}
+
+function FgStaffAccess({ actor, close, notify }: { actor: Actor; close: () => void; notify: Notify }) {
+  const [staff, setStaff] = useState<FgStaff[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [link, setLink] = useState<{ email: string; setupUrl: string }>();
+  const load = useCallback(async () => { const data = await fgRequest<{ staff: FgStaff[] }>(actor, "staff"); setStaff(data.staff); }, [actor]);
+  useEffect(() => { load().catch((reason) => setError(message(reason))); }, [load]);
+  return <><Modal open onOpenChange={(open) => { if (!open && !busy) close(); }} title="Finished Goods staff access" description="Each person signs in with their own department account. Access follows the workbook ownership bands." wide>
+    {error && <div className="callout danger" role="alert">{error}</div>}
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>Name / account</th><th>Department</th><th>Editable sections</th><th>Sign-in</th></tr></thead><tbody>{staff.map((person) => <tr key={person.staff_id}><td><strong>{person.name}</strong><small className="fg-account-email">{person.email}</small></td><td><Badge tone={person.department === "QA" ? "blue" : "green"}>{person.department}</Badge></td><td>{fgSections.filter((section) => person.sections.includes(section.id)).map((section) => section.label).join(", ")}</td><td>{actor.role === "Administrator" && isLive ? <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { setLink(await fgRequest(actor, "staff-setup", {}, { staffId: person.staff_id })); await load(); } catch (reason) { setError(message(reason)); } finally { setBusy(false); } }}>Prepare sign-in</Button> : person.account_ready ? "Ready" : "Administrator setup"}</td></tr>)}</tbody></table></div>
+    <p className="fg-note"><ShieldCheck size={15} /> KJ can edit B–Q through Approved By. Warehouse columns R–T are reserved for Ira, Renuka and Dines. Approved By is recorded from the releasing account.</p>
+    {actor.role === "Administrator" && isLive && staff.some((person) => !person.account_ready) && <div className="modal-actions"><Button variant="primary" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { const data = await fgRequest<{ provisioned: number }>(actor, "provision-all", {}, {}); await load(); notify(`${data.provisioned} department accounts are ready for password setup.`); } catch (reason) { setError(message(reason)); } finally { setBusy(false); } }}>{busy ? "Creating accounts…" : "Create missing staff accounts"}</Button></div>}
+  </Modal><Modal open={!!link} onOpenChange={(open) => { if (!open) setLink(undefined); }} title="Private password setup link" description={`Give this link to ${link?.email || "the account owner"} so they can choose their own password.`}><input aria-label="Private setup link" readOnly value={link?.setupUrl || ""} /><div className="modal-actions"><Button onClick={() => setLink(undefined)}>Close</Button><Button variant="primary" onClick={async () => { try { await navigator.clipboard.writeText(link!.setupUrl); notify("Private setup link copied."); } catch { notify("Select and copy the setup link above.", true); } }}>Copy setup link</Button></div></Modal></>;
+}
