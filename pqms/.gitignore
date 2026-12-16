@@ -1,0 +1,13 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+*.tsbuildinfo
+.sites-runtime/
+tmp/
+test-results/
+.vercel/
+supabase/.temp/
+
+.vercel
