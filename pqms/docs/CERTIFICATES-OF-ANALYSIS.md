@@ -1,0 +1,15 @@
+# Certificates of Analysis
+
+The Certificate of Analysis page creates and edits certificates without a separate product-registration screen. A new item description is registered when its first certificate is saved. Matching descriptions reuse parameter names, specifications, SKU, pack size, shelf life and market. Manufacturing/expiry/issue dates, batch, lot, line, shift, status and every result are entered for each new batch. Suggestions are explicit item descriptions; similar products are never silently treated as equivalent.
+
+Saved certificates hold independent snapshots. Later product changes cannot rewrite an older certificate. An edit requires a reason and current version. Updating the reusable product defaults is an explicit checkbox. New certificate IDs prevent duplicate creation on a retry. The database transaction stores the product, certificate and immutable audit history together.
+
+Devina has the Certificate of Analysis role and no incoming-material plant grants. Administrators have COA access; User access can grant the protected COA permission to another account. The API and service-only database function recheck authorization. All three COA tables have RLS and deny direct anonymous/authenticated access. COA-only users receive no incoming specifications, inspections or Finished Goods grants.
+
+The PDF export loads a sanitized copy of the supplied one-page Letter template. Its original vector letterhead, footer, labels, numbered rows and table rules remain intact. Source batch values, product specifications and results are physically removed from the public blank template, including its metadata/tag tree. Only the source product's details and twelve parameter definitions were registered privately; source results were not copied into new certificates. The original PDF and extracted reference data stay outside the repository and frontend deployment.
+
+There are fifteen fixed parameter rows to match the original table. Long text must fit its original cell; the exporter reduces font size within a readable bound and rejects text that still cannot fit. The application checks PDF layout before saving. Unsupported font characters produce a validation message instead of being silently replaced.
+
+Validation on 17 December 2026: 51 automated tests, PostgreSQL/PGlite checks across 43 RLS-enabled tables, product reuse, snapshots, fresh results, audited edits, stale-write rejection and delegated COA access passed. Reproduction of the supplied reference was rendered and inspected; header/footer pixel comparisons and page dimensions match. Live checks verified Devina sign-in, COA-only navigation, twelve loaded definitions, blank batch/results, editable first-time parameter rows and no browser errors. No test certificates were inserted into production.
+
+The sixth migration is `20261217062233_certificates_of_analysis.sql`, already applied to the dedicated project through the authenticated Dashboard. `scripts/prepare-coa-template.py` regenerates the sanitized template and geometry from the supplied PDF using PyMuPDF; its extracted reference fixture is written only to ignored `tmp/coa/`.

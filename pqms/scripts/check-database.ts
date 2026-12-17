@@ -323,6 +323,28 @@ grant usage on schema public,auth,storage to authenticated,anon,service_role;gra
   const deniedOperation = await db.query<{ allowed: boolean }>("select allowed from public.user_permissions where user_id=$1 and permission='verify'", [iraId]);
   assert.equal(deniedOperation.rows[0].allowed, false);
   console.log("PASS: User Access enforces delegation, Administrator boundaries, self-change protection, atomic updates, immediate section revocation, operation restrictions, stale-edit rejection and private immutable history.");
+  await db.exec("reset role");
+  const coaUserId="eeeeeeee-6666-4666-8666-666666666666",coaId1="ffffffff-7777-4777-8777-777777777777",coaId2="abababab-8888-4888-8888-888888888888";
+  await db.query("insert into auth.users values($1)",[coaUserId]);
+  await db.query("insert into public.profiles(id,display_name,role_id) values($1,'Certificate fixture','Certificate of Analysis')",[coaUserId]);
+  const coaInput={expectedVersion:0,description:"Synthetic COA Fixture",productDetails:{skuNumber:"FIXTURE-SKU",packSize:"1 L",shelfLife:"24 MONTH",market:"TEST"},batchDetails:{manufacturingDate:"2026-12-01",expiryDate:"2028-12-01",batchNo:"FIXTURE-ONE",lotNo:"NA",line:"NA",shift:"1",dateIssued:"2026-12-03",status:"PASS"},parameters:[{name:"Appearance",specification:"Original synthetic specification",result:"Conform"}],updateProductDefaults:true,reason:"Certificate created"};
+  await db.exec("set role authenticated");
+  await assert.rejects(()=>db.query("select * from public.coa_certificates"),/permission denied/);
+  await assert.rejects(()=>db.query("select public.coa_write_certificate($1,$2,$3::jsonb)",[coaUserId,coaId1,JSON.stringify(coaInput)]),/permission denied/);
+  await db.exec("set role service_role");
+  await assert.rejects(()=>db.query("select public.coa_write_certificate($1,$2,$3::jsonb)",[kjId,coaId1,JSON.stringify(coaInput)]),/access is required/);
+  const coaFirst=await db.query<{row:{product_id:string;version:number}}>("select to_jsonb(public.coa_write_certificate($1,$2,$3::jsonb)) as row",[coaUserId,coaId1,JSON.stringify(coaInput)]);
+  const coaProductId=coaFirst.rows[0].row.product_id;
+  await db.query("select public.coa_write_certificate($1,$2,$3::jsonb)",[coaUserId,coaId2,JSON.stringify({...coaInput,description:"  synthetic   coa fixture  ",productId:coaProductId,productVersion:1,updateProductDefaults:false,batchDetails:{...coaInput.batchDetails,batchNo:"FIXTURE-TWO"},parameters:[{...coaInput.parameters[0],result:"Fresh batch result"}]})]);
+  const productCount=await db.query<{count:number}>("select count(*)::int as count from public.coa_products");assert.equal(productCount.rows[0].count,1);
+  const changedCoa={...coaInput,expectedVersion:1,productId:coaProductId,productVersion:1,reason:"Correct the specification for future batches",parameters:[{...coaInput.parameters[0],specification:"Updated synthetic specification"}]};
+  await db.query("select public.coa_write_certificate($1,$2,$3::jsonb)",[coaUserId,coaId1,JSON.stringify(changedCoa)]);
+  await assert.rejects(()=>db.query("select public.coa_write_certificate($1,$2,$3::jsonb)",[coaUserId,coaId1,JSON.stringify(changedCoa)]),/changed/);
+  const snapshot=await db.query<{parameters:{specification:string;result:string}[]}>("select parameters from public.coa_certificates where id=$1",[coaId2]);assert.equal(snapshot.rows[0].parameters[0].specification,"Original synthetic specification");assert.equal(snapshot.rows[0].parameters[0].result,"Fresh batch result");
+  await assert.rejects(()=>db.query("update public.coa_audit set reason='tampered'"),/permission denied/);
+  await db.query("select public.pqms_update_user_access($1,$2::jsonb)",[fgAdminId,JSON.stringify({id:kjId,role:"Finished Goods",active:true,canManageUsers:true,plants:[],version:1,deniedCommands:[],finishedGoods:{department:"QA",sections:["intake","checks","release"]},certificateOfAnalysis:true,reason:"Delegate Certificate of Analysis access"})]);
+  const coaGrant=await db.query<{allowed:boolean}>("select private.can_use_coa($1) as allowed",[kjId]);assert.equal(coaGrant.rows[0].allowed,true);
+  console.log("PASS: COA enforces private access, normalized product reuse, saved details and parameter snapshots, fresh batch results, audited edits, stale-write rejection and delegated module access.");
   await db.close();
 }
 main().catch((e) => {

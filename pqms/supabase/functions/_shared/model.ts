@@ -7,6 +7,7 @@ export type Role =
   | "Warehouse"
   | "Plant Manager"
   | "Finished Goods"
+  | "Certificate of Analysis"
   | "Administrator";
 export type Status =
   | "Document verification"
@@ -23,6 +24,7 @@ export interface Actor {
   role: Role;
   plants: Plant[];
   canManageUsers?: boolean;
+  certificateOfAnalysis?: boolean;
   finishedGoods?: { staffId: string; department: "QA" | "Warehouse"; sections: ("intake" | "checks" | "release" | "warehouse")[] };
 }
 export interface Parameter {

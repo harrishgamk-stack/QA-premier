@@ -1068,7 +1068,7 @@ export function execute(
 }
 
 export function visibleState(state: State, actor: Actor): State {
-  if (actor.role === "Finished Goods") return { ...emptyState(), version: state.version };
+  if (["Finished Goods", "Certificate of Analysis"].includes(actor.role)) return { ...emptyState(), version: state.version };
   const s = structuredClone(state);
   s.lots = s.lots.filter(
     (l) =>

@@ -67,6 +67,8 @@ import { FinishedGoodsPage } from "./finished-goods";
 import { fgStaffSeed } from "@/lib/fg-model";
 import { canManageAccess } from "@/lib/access-domain";
 import { UserAccessPage, ChangePasswordDialog } from "./user-access";
+import { CertificatesPage } from "./certificates";
+import { canUseCoa } from "@/lib/coa-domain";
 
 const allDemoActors: Actor[] = [...demoActors, ...fgStaffSeed.map((person) => ({ id: `demo-fg-${person.staff_id}`, name: `${person.name} (demo)`, role: "Finished Goods" as const, plants: [], finishedGoods: { staffId: person.staff_id, department: person.department, sections: person.sections } }))];
 
@@ -93,6 +95,10 @@ const sections = [
   {
     group: "FINISHED GOODS",
     items: [["Approval tracking list", PackageCheck]],
+  },
+  {
+    group: "CERTIFICATES",
+    items: [["Certificate of Analysis", FileBarChart2]],
   },
   {
     group: "MANAGEMENT",
@@ -198,6 +204,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
           setActor(data.actor);
           setOwnerDemoAvailable(isOwnerDemoAccount(session.user.email));
           if (data.actor.role === "Finished Goods") setPage("Approval tracking list");
+          if (data.actor.role === "Certificate of Analysis") setPage("Certificate of Analysis");
           actorRef.current = data.actor;
           setState(data.state);
           stateRef.current = data.state;
@@ -326,9 +333,9 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
       (!l.sap && l.status === "Approved"),
   );
   const isWarehouse = actor.role === "Warehouse";
-  const availableSections = sections.map(section => ({ ...section, items: section.items.filter(([name]) => name === "User access" ? canManageAccess(actor) : actor.role === "Finished Goods" ? section.group === "FINISHED GOODS" : section.group !== "FINISHED GOODS" || !!actor.finishedGoods || ["Administrator", "QA Manager", "Plant Manager"].includes(actor.role)) })).filter(section => section.items.length);
+  const availableSections = sections.map(section => ({ ...section, items: section.items.filter(([name]) => name === "User access" ? canManageAccess(actor) : section.group === "CERTIFICATES" ? isLive && canUseCoa(actor) : ["Finished Goods","Certificate of Analysis"].includes(actor.role) ? section.group === "FINISHED GOODS" && (actor.role === "Finished Goods" || !!actor.finishedGoods) : section.group !== "FINISHED GOODS" || !!actor.finishedGoods || ["Administrator", "QA Manager", "Plant Manager"].includes(actor.role)) })).filter(section => section.items.length);
   const nav = (name: string) => {
-    setPage(name === "User access" && canManageAccess(actor) ? name : actor.role === "Finished Goods" ? "Approval tracking list" : name);
+    setPage(["Finished Goods","Certificate of Analysis"].includes(actor.role) && !["Approval tracking list","Certificate of Analysis","User access"].includes(name) ? actor.role === "Finished Goods" ? "Approval tracking list" : "Certificate of Analysis" : name);
     setSearch("");
   };
   const queueTitles: Record<string, string> = {
@@ -420,7 +427,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
             <p>Incoming materials & finished goods</p>
             <span>
               <span className="tiny-dot" />
-              {actor.role === "Finished Goods" ? `${actor.finishedGoods?.department || "Department"} · Finished Goods` : "Plant A & Plant C"}
+              {actor.role === "Finished Goods" ? `${actor.finishedGoods?.department || "Department"} · Finished Goods` : actor.role === "Certificate of Analysis" ? "Certificate of Analysis" : "Plant A & Plant C"}
             </span>
           </div>
           <button className="nav-item" onClick={() => setHelp(true)}>
@@ -475,7 +482,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
           </div>
           <div className="topbar-right">
             <ThemeToggle />
-            {!["Approval tracking list", "User access"].includes(page) && <button
+            {!["Approval tracking list", "User access", "Certificate of Analysis"].includes(page) && <button
               className="global-search"
               onClick={() => setSearchOpen(true)}
             >
@@ -483,7 +490,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
               <span>Find a material…</span>
               <kbd>⌕</kbd>
             </button>}
-            {!["Approval tracking list", "User access"].includes(page) && <Select
+            {!["Approval tracking list", "User access", "Certificate of Analysis"].includes(page) && <Select
               className="plant-select"
               aria-label="Plant filter"
               value={plant}
@@ -548,7 +555,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
               <Button onClick={() => load(actor)}>Retry workspace load</Button>
             </div>
           )}
-          {page === "User access" ? <UserAccessPage actor={actor} notify={notify} /> : page === "Approval tracking list" ? <FinishedGoodsPage actor={actor} notify={notify} /> : page === "Overview" ? (
+          {page === "Certificate of Analysis" ? <CertificatesPage actor={actor} notify={notify} /> : page === "User access" ? <UserAccessPage actor={actor} notify={notify} /> : page === "Approval tracking list" ? <FinishedGoodsPage actor={actor} notify={notify} /> : page === "Overview" ? (
             <>
               <div className="page-heading overview-heading">
                 <div>

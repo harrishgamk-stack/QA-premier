@@ -3,6 +3,7 @@ import { execute, visibleState } from "../_shared/engine.ts";
 import type { Actor, State } from "../_shared/model.ts";
 import { handleFinishedGoods } from "./fg.ts";
 import { handleUserAccess } from "./access.ts";
+import { handleCoa } from "./coa.ts";
 
 // Supabase injects server credentials into the Edge runtime, never the frontend.
 const url = Deno.env.get("SUPABASE_URL")!;
@@ -71,7 +72,7 @@ Deno.serve(async (req) => {
       .from("user_plant_access")
       .select("plant_id")
       .eq("user_id", user.id);
-    if (grantError || (!grants?.length && profile.role_id !== "Finished Goods"))
+    if (grantError || (!grants?.length && !["Finished Goods","Certificate of Analysis"].includes(profile.role_id)))
       return respond({ error: "No plant access has been assigned." }, 403);
     const actor: Actor = {
       id: user.id,
@@ -83,6 +84,10 @@ Deno.serve(async (req) => {
     const { data: fgStaff, error: fgStaffError } = await db.from("fg_staff").select("staff_id,department,sections").eq("user_id", user.id).eq("active", true).maybeSingle();
     if (fgStaffError) throw new Error("Finished Goods repository is unavailable. Apply the database migration.");
     if (fgStaff) actor.finishedGoods = { staffId: fgStaff.staff_id, department: fgStaff.department, sections: fgStaff.sections };
+    const { data:coaPermission,error:coaPermissionError }=await db.from("user_permissions").select("allowed").eq("user_id",user.id).eq("permission","coa").maybeSingle();
+    if(coaPermissionError)throw new Error("Certificate permissions are unavailable.");
+    actor.certificateOfAnalysis=["Administrator","Certificate of Analysis"].includes(actor.role) || coaPermission?.allowed === true;
+    if (new URL(req.url).searchParams.get("module") === "coa") return await handleCoa(req, db, actor, respond);
     if (new URL(req.url).searchParams.get("module") === "access") return await handleUserAccess(req, db, actor, respond);
     if (new URL(req.url).searchParams.get("module") === "fg") return await handleFinishedGoods(req, db, actor, respond);
     const { data: row, error: readError } = await db

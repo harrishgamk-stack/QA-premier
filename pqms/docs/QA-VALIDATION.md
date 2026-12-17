@@ -1,5 +1,7 @@
 # Validation evidence
 
+Certificate of Analysis update, 17 December 2026: all 51 automated tests pass and PostgreSQL checks cover 43 RLS-enabled tables. Checks include normalized product reuse, saved product details, fresh per-batch results, immutable certificate snapshots, audited revisions, authorization and stale updates. The supplied certificate was recreated, rendered and inspected; its letterhead/footer pixel comparisons and page dimensions match. Live Devina sign-in, module isolation, loaded reference parameters, empty new-batch results and inline first-product entry were verified.
+
 Temporary owner demo update, 17 December 2026: all 48 automated tests pass. The live-build test rejects another staff email, admits the verified owner email, loads 74 synthetic incoming lots and five sample Finished Goods batches, and saves inspection settings and tracking edits without making any production network requests after demo entry. The demo opens in a separate tab and returns to the live application through a full navigation.
 
 Staff password reset was activated on 17 December 2026. Live checks confirmed the backend capability for Harrish and KJ, a successful Administrator reset of KJ's owner-requested password, subsequent KJ sign-in, rejection of KJ resetting an Administrator, and rejection of a short staff password. The reset audit contains requested/completed statuses and no credential. The live User access page shows enabled reset controls for staff and KJ under Harrish, and the reset form opens with password confirmation and a required reason.

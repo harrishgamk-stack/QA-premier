@@ -3,6 +3,7 @@ import "./globals.css";
 import "./theme.css";
 import "./finished-goods.css";
 import "./user-access.css";
+import "./certificates.css";
 export const metadata: Metadata = {
   title: "PQMS · Premier Centre Group",
   description:
