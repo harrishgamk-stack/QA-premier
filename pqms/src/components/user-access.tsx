@@ -7,7 +7,7 @@ import { fgSections } from "@/lib/fg-model";
 import { backendError, isLive, supabase } from "@/lib/repository";
 import { Badge, Button, Field, Modal, Select } from "./ui";
 
-async function accessRequest(change?: AccessChange): Promise<{ users: AccessUser[] }> {
+async function accessRequest(change?: AccessChange): Promise<{ users: AccessUser[]; passwordResetAvailable?: boolean }> {
   if (!isLive) return { users: [] };
   const { data, error } = await supabase().functions.invoke("pqms?module=access", { method: change ? "POST" : "GET", ...(change ? { body: change } : {}) });
   if (error) throw new Error(await backendError(error));
@@ -17,7 +17,8 @@ async function accessRequest(change?: AccessChange): Promise<{ users: AccessUser
 const message = (error: unknown) => error instanceof Error ? error.message : "Operation could not be completed.";
 export function UserAccessPage({ actor, notify }: { actor: Actor; notify: (message: string, error?: boolean) => void }) {
   const [users, setUsers] = useState<AccessUser[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [editing, setEditing] = useState<AccessUser | null>(null), [resetting, setResetting] = useState<AccessUser | null>(null), [search, setSearch] = useState("");
-  const load = useCallback(async () => { setBusy(true); setError(""); try { setUsers((await accessRequest()).users); } catch (error) { setError(message(error)); } finally { setBusy(false); } }, []);
+  const [passwordResetAvailable, setPasswordResetAvailable] = useState(false);
+  const load = useCallback(async () => { setBusy(true); setError(""); try { const result = await accessRequest(); setUsers(result.users); setPasswordResetAvailable(result.passwordResetAvailable === true); } catch (error) { setError(message(error)); } finally { setBusy(false); } }, []);
   useEffect(() => { if (canManageAccess(actor)) void load(); }, [actor, load]);
   if (!canManageAccess(actor)) return <div className="callout danger">User Access permission is required.</div>;
   const visible = users.filter(user => `${user.name} ${user.email} ${user.role}`.toLowerCase().includes(search.toLowerCase()));
@@ -31,7 +32,7 @@ export function UserAccessPage({ actor, notify }: { actor: Actor; notify: (messa
       <td><strong>{user.name}</strong><small className="fg-account-email">{user.email}</small></td><td>{user.role}{user.finishedGoods && <small className="fg-account-email">{user.finishedGoods.department}</small>}</td>
       <td><Badge tone={user.role === "Administrator" || user.canManageUsers ? "blue" : "neutral"}>{user.role === "Administrator" || user.canManageUsers ? "Can manage users" : "Staff"}</Badge></td>
       <td>{user.plants.map(plant => `Plant ${plant}`).join(", ") || "—"}</td><td>{user.finishedGoods ? fgSections.filter(section => user.finishedGoods!.sections.includes(section.id)).map(section => section.label).join(", ") || "View only" : "—"}</td>
-      <td><Badge tone={user.active ? "green" : "red"}>{user.active ? "Active" : "Inactive"}</Badge></td><td><div className="access-account-actions"><Button size="sm" disabled={!isLive || user.id === actor.id || (actor.role !== "Administrator" && user.role === "Administrator")} onClick={() => setEditing(user)}><Pencil size={14} />Edit access</Button><Button size="sm" disabled={!isLive || !canResetStaffPassword(actor, user)} onClick={() => setResetting(user)}><KeyRound size={14} />Reset password</Button></div></td>
+      <td><Badge tone={user.active ? "green" : "red"}>{user.active ? "Active" : "Inactive"}</Badge></td><td><div className="access-account-actions"><Button size="sm" disabled={!isLive || user.id === actor.id || (actor.role !== "Administrator" && user.role === "Administrator")} onClick={() => setEditing(user)}><Pencil size={14} />Edit access</Button><Button size="sm" title={!passwordResetAvailable ? "Password reset is awaiting backend deployment." : undefined} disabled={!isLive || !passwordResetAvailable || !canResetStaffPassword(actor, user)} onClick={() => setResetting(user)}><KeyRound size={14} />Reset password</Button></div></td>
     </tr>)}</tbody></table></div>{busy && <p className="subtle" role="status">Loading company accounts…</p>}</section>
     {editing && <AccessEditor actor={actor} user={editing} close={() => setEditing(null)} save={async change => { const result = await accessRequest(change); setUsers(result.users); setEditing(null); notify("User access updated and recorded in the access history."); }} />}
     {resetting && <StaffPasswordResetDialog user={resetting} close={() => setResetting(null)} saved={() => { setResetting(null); notify("Staff password reset. Share the temporary password privately; they can change it after signing in."); }} />}

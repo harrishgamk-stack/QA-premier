@@ -28,7 +28,7 @@ async function listAccess(db: SupabaseClient): Promise<AccessUser[]> {
 export async function handleUserAccess(req: Request, db: SupabaseClient, actor: Actor, respond: (body: unknown, status?: number) => Response) {
   if (!canManageAccess(actor)) return respond({ error: "User Access permission is required." }, 403);
   const users = await listAccess(db);
-  if (req.method === "GET") return respond({ users });
+  if (req.method === "GET") return respond({ users, passwordResetAvailable: true });
   const raw = await req.text();
   if (raw.length > 10000) return respond({ error: "Request is too large." }, 413);
   const input = JSON.parse(raw) as AccessChange & StaffPasswordReset;
