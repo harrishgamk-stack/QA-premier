@@ -66,3 +66,17 @@ export async function fgExportRows(actor: Actor, from: string, to: string) {
     if (rows.length >= result.count || !result.rows.length) return rows;
   }
 }
+
+// Read the complete authorized scope before sorting/filtering and paginating it.
+// Date searches include every monthly list, including dates filed in another month.
+export async function fgTrackingListRows(actor:Actor,month:string,acrossMonths:boolean):Promise<FgRow[]> {
+  if(!acrossMonths)return fgExportRows(actor,month,month);
+  const {months}=await fgRequest<{months:FgMonth[]}>(actor,"months");
+  const available=[...new Set(months.map(item=>validFgMonth(item.month)))].sort();
+  const rows:FgRow[]=[];
+  for(let start=0;start<available.length;start+=4){
+    const lists=await Promise.all(available.slice(start,start+4).map(value=>fgExportRows(actor,value,value)));
+    for(const list of lists)rows.push(...list);
+  }
+  return rows;
+}
