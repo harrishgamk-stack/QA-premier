@@ -1,5 +1,7 @@
 # User access
 
+Staff password reset is active in the live Vercel/Supabase workspace as of 17 December 2026. The page enables its reset controls only when the authenticated backend advertises support.
+
 The live User access page is available to Administrators and accounts with the protected `profiles.can_manage_users` permission. Harrish remains Administrator and KJ is delegated User Access. Roles still control the maximum incoming-material operations; plant grants scope their data. Optional operation restrictions can further deny action groups. Finished Goods sections independently control the four coloured worksheet bands, including release through Approved By and Warehouse.
 
 Each edit requires a reason and current access version. The service-only `pqms_update_user_access` function applies role, plants, department, sections and operation restrictions atomically and appends a private immutable audit record. Rights are read from the database on each backend request. User metadata cannot grant access. Managers cannot edit their own access; delegated managers cannot change Administrator accounts or delegate User Access. An Administrator can assign the manager flag to another account.
