@@ -2,6 +2,8 @@
 .coa-toolbar input { flex:1; min-width:210px; }
 .coa-toolbar span { font-size:13px; color:var(--muted); }
 .coa-loading { padding:30px; }
+.coa-import-review { padding:16px; margin-bottom:20px; border:1px solid var(--border); border-radius:10px; background:var(--surface-soft); font-size:13px; }
+.coa-import-review p { margin:8px 0 0; line-height:1.5; }
 .coa-list { min-width:900px; white-space:normal; }
 .coa-list td:first-child { max-width:280px; }
 .coa-list td { vertical-align:top; }
