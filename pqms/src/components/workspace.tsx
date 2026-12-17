@@ -41,7 +41,8 @@ import {
   demoActors,
   emptyState,
 } from "@/lib/model";
-import { backendError, commit, isLive, loadState, supabase } from "@/lib/repository";
+import { backendError, commit, enableOwnerDemo, isLive, isLiveDeployment, loadState, supabase } from "@/lib/repository";
+import { isOwnerDemoAccount } from "@/lib/owner-demo";
 import {
   AdminPage,
   NonconformancePage,
@@ -104,6 +105,18 @@ const sections = [
   },
 ] as const;
 export default function Workspace() {
+  const [ready, setReady] = useState(false), [ownerSandbox, setOwnerSandbox] = useState(false), [entryError, setEntryError] = useState("");
+  useEffect(() => {
+    let active = true;
+    if (!isLiveDeployment || new URLSearchParams(window.location.search).get("demo") !== "1") { setReady(true); return; }
+    enableOwnerDemo().then(() => { if (active) { setOwnerSandbox(true); setReady(true); } }).catch(error => { if (active) setEntryError(error instanceof Error ? error.message : "The demo could not be opened."); });
+    return () => { active = false; };
+  }, []);
+  if (entryError) return <div className="loading-screen"><h2>Owner demonstration</h2><p role="alert">{entryError}</p><a className="btn btn-primary" href="/">Return to sign in</a></div>;
+  if (!ready) return <div className="loading-screen"><h2>Premier Quality Management</h2><p>Opening your quality workspace…</p><span className="loader" /></div>;
+  return <QualityWorkspace ownerSandbox={ownerSandbox} />;
+}
+function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
   const [state, setState] = useState<State>(emptyState),
     [actor, setActor] = useState<Actor>(demoActors[0]),
     [page, setPage] = useState("Overview"),
@@ -124,6 +137,7 @@ export default function Workspace() {
     [trace, setTrace] = useState(""),
     [help, setHelp] = useState(false),
     [passwordOpen, setPasswordOpen] = useState(false);
+  const [ownerDemoAvailable, setOwnerDemoAvailable] = useState(false);
   const stateRef = useRef(state),
     actorRef = useRef(actor),
     busyRef = useRef(false);
@@ -182,6 +196,7 @@ export default function Workspace() {
           throw new Error(data?.error || (await backendError(error)));
         if (live) {
           setActor(data.actor);
+          setOwnerDemoAvailable(isOwnerDemoAccount(session.user.email));
           if (data.actor.role === "Finished Goods") setPage("Approval tracking list");
           actorRef.current = data.actor;
           setState(data.state);
@@ -205,6 +220,7 @@ export default function Workspace() {
       if (event === "SIGNED_IN") setTimeout(init, 0);
       if (event === "SIGNED_OUT") {
         setAuthed(false);
+        setOwnerDemoAvailable(false);
         setState(emptyState());
       }
     });
@@ -496,9 +512,11 @@ export default function Workspace() {
             <span className="mode-detail">
               {isLive
                 ? "Authenticated company environment"
-                : "Synthetic data · changes saved in this browser · production database deferred"}
+                : ownerSandbox ? "Temporary demo · sample data saved in this browser only" : "Synthetic data · changes saved in this browser · production database deferred"}
             </span>
           </span>
+          {isLive && ownerDemoAvailable && <a className="btn btn-sm" href="/?demo=1" target="_blank" rel="noopener noreferrer">Open demo</a>}
+          {ownerSandbox && <a className="btn btn-sm" href="/">Back to live workspace</a>}
           {!isLive && (
             <Select
               aria-label="Demo role"

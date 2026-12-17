@@ -2,7 +2,17 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { Actor, Command, State } from "./model";
 import { execute, visibleState } from "./engine";
 import { seedState } from "./seed";
-export const isLive = process.env.NEXT_PUBLIC_PQMS_MODE === "live";
+import { isOwnerDemoAccount } from "./owner-demo";
+export const isLiveDeployment = process.env.NEXT_PUBLIC_PQMS_MODE === "live";
+// This is changed once, before mounting the separately opened owner demo tab.
+// The normal live tab has its own module instance and remains in live mode.
+export let isLive = isLiveDeployment;
+export async function enableOwnerDemo() {
+  if (!isLiveDeployment) return;
+  const { data, error } = await supabase().auth.getUser();
+  if (error || !isOwnerDemoAccount(data.user?.email)) throw new Error("Sign in as harrish.g@pc.my to open this demonstration workspace.");
+  isLive = false;
+}
 export const storageKey = "premier-pqms-demo-v1";
 let client: SupabaseClient | null = null;
 export function supabase() {

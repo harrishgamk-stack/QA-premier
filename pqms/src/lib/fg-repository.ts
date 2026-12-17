@@ -9,7 +9,20 @@ function readDemo(): Demo {
   const raw = localStorage.getItem(demoKey);
   if (raw) return JSON.parse(raw);
   const month = new Date().toISOString().slice(0, 7);
-  return { months: [{ month, template_key: "DEC", count: 0 }], rows: [], audit: [] };
+  const rows: FgRow[] = Array.from({ length: 5 }, (_, index) => {
+    const cells: FgRow["cells"] = Array(19).fill("");
+    cells[0] = `DEMO-FG-${String(index + 1).padStart(3, "0")}`;
+    cells[3] = { date: `${month}-01T00:00:00.000Z` };
+    cells[4] = ["Demo liquid wash", "Demo shampoo", "Demo cleaning powder", "Demo hand soap", "Demo lotion"][index];
+    if (index > 0) { cells[5] = index === 4 ? "Fail" : "Pass"; cells[6] = "Pass"; cells[7] = "NA"; cells[8] = "NA"; }
+    if (index === 2 || index === 3) { for (let column = 10; column <= 14; column++) cells[column] = "Y"; cells[15] = "KJ (demo)"; }
+    if (index === 3) { cells[16] = "D"; cells[17] = { date: `${month}-02T00:00:00.000Z` }; cells[18] = "DEMO-DO-001"; }
+    if (index === 4) cells[14] = "N";
+    return { id: `demo-fg-row-${index + 1}`, month, sequence: index + 1, cells, version: 1 };
+  });
+  const state = { months: [{ month, template_key: "DEC", count: rows.length }], rows, audit: [] };
+  localStorage.setItem(demoKey, JSON.stringify(state));
+  return state;
 }
 export async function fgRequest<T>(actor: Actor, action: string, parameters: Record<string, string> = {}, body?: Record<string, unknown>): Promise<T> {
   if (isLive) {

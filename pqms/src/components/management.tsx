@@ -842,7 +842,7 @@ export function StickersPage({
   useEffect(() => {
     if (active[0])
       QRCode.toDataURL(
-        `${window.location.origin}/?trace=${encodeURIComponent(active[0].reference)}`,
+        `${window.location.origin}/?${new URLSearchParams(window.location.search).get("demo") === "1" ? "demo=1&" : ""}trace=${encodeURIComponent(active[0].reference)}`,
         { margin: 0, width: 160 },
       ).then(setQr);
     else setQr("");

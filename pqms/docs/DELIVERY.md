@@ -1,5 +1,7 @@
 # PQMS delivery
 
+Harrish's live account also provides a temporary Open demo link. It opens a verified owner-only browser tab with synthetic records and role switching; the live account remains connected to production. See [OWNER-DEMO.md](OWNER-DEMO.md).
+
 User Access is available to Harrish and delegated manager KJ, with role, plant, operation and Finished Goods section controls. Every live account has a Change password option. See [USER-ACCESS.md](USER-ACCESS.md) for permission boundaries and validation.
 
 Published on 9 December 2026. Supabase connection activated on 16 December 2026.
