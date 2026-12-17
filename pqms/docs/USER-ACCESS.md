@@ -6,4 +6,6 @@ Each edit requires a reason and current access version. The service-only `pqms_u
 
 Every signed-in user has a Change password option. Passwords are sent directly to Supabase Auth over HTTPS and are never saved in application tables, source code, audit payloads or public assets. Initial staff credentials are provisioned separately through the Auth Admin API, as explicitly requested by the owner. No passwords are included in this repository. Harrish's existing password is preserved.
 
+User Access also provides Reset password. Administrators can reset another active account's password, including KJ. Delegated managers such as KJ can reset active staff accounts, while Administrator and other access-manager accounts are protected. Each reset requires a temporary password of 8–128 characters, confirmation and a reason. The server records a credential-free request before calling Auth and records completion or failure afterwards. Users change their own passwords through Change password; resetting does not alter roles, plant access or Finished Goods sections. The server never returns the password or sends emails automatically.
+
 The fifth migration adds the protected manager flag, an access version, the service-only atomic update function and the RLS-protected audit table. Verify with `npm test`, `npm run db:check` and `npm run typecheck`.

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 import type { Actor } from "../_shared/model.ts";
-import { canManageAccess, validateAccessChange, type AccessUser, type AccessChange } from "../_shared/access-domain.ts";
+import { canManageAccess, resetStaffPassword, validateAccessChange, type AccessUser, type AccessChange, type StaffPasswordReset } from "../_shared/access-domain.ts";
 function fail(error: { message: string } | null) { if (error) throw new Error(error.message); }
 
 async function listAccess(db: SupabaseClient): Promise<AccessUser[]> {
@@ -31,9 +31,21 @@ export async function handleUserAccess(req: Request, db: SupabaseClient, actor: 
   if (req.method === "GET") return respond({ users });
   const raw = await req.text();
   if (raw.length > 10000) return respond({ error: "Request is too large." }, 413);
-  const input = JSON.parse(raw) as AccessChange;
+  const input = JSON.parse(raw) as AccessChange & StaffPasswordReset;
   const target = users.find(user => user.id === input.id);
   if (!target) return respond({ error: "Choose an existing account." }, 404);
+  if (new URL(req.url).searchParams.get("action") === "reset-password") {
+    const requestId = crypto.randomUUID();
+    await resetStaffPassword(actor, target, input, {
+      record: async (status, reason) => {
+        const result = await db.from("user_access_audit").insert({ actor_id: actor.id, target_id: target.id, reason,
+          before_access: { event: "staff_password_reset", requestId }, after_access: { event: "staff_password_reset", requestId, status } });
+        fail(result.error);
+      },
+      updatePassword: async (id, password) => { const result = await db.auth.admin.updateUserById(id, { password }); fail(result.error); },
+    });
+    return respond({ reset: true, email: target.email });
+  }
   const change = validateAccessChange(actor, target, input);
   const result = await db.rpc("pqms_update_user_access", { p_actor: actor.id, p_change: change });
   if (result.error?.code === "40001") return respond({ error: "This user's access changed. Refresh and retry." }, 409);

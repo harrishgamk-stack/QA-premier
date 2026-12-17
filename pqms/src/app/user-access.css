@@ -8,9 +8,11 @@
 .access-table th:nth-child(2) { width:14%; }
 .access-table th:nth-child(3) { width:16%; }
 .access-table th:nth-child(4) { width:10%; }
-.access-table th:nth-child(5) { width:20%; }
+.access-table th:nth-child(5) { width:17%; }
 .access-table th:nth-child(6) { width:9%; }
-.access-table th:nth-child(7) { width:13%; }
+.access-table th:nth-child(7) { width:16%; }
+.access-account-actions { display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
+.access-account-actions .btn { max-width:100%; white-space:normal; text-align:left; }
 .access-form-grid,.access-check-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
 .access-permission-group { border:1px solid var(--border); border-radius:10px; padding:16px; margin:18px 0; }
 .access-permission-group legend { font-weight:700; padding:0 6px; }

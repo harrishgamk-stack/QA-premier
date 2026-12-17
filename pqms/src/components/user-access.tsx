@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, Pencil, RefreshCw, Users } from "lucide-react";
 import type { Actor } from "@/lib/model";
-import { accessRoles, canManageAccess, operationGroups, type AccessChange, type AccessUser } from "@/lib/access-domain";
+import { accessRoles, canManageAccess, canResetStaffPassword, operationGroups, type AccessChange, type AccessUser } from "@/lib/access-domain";
 import { fgSections } from "@/lib/fg-model";
 import { backendError, isLive, supabase } from "@/lib/repository";
 import { Badge, Button, Field, Modal, Select } from "./ui";
@@ -16,7 +16,7 @@ async function accessRequest(change?: AccessChange): Promise<{ users: AccessUser
 }
 const message = (error: unknown) => error instanceof Error ? error.message : "Operation could not be completed.";
 export function UserAccessPage({ actor, notify }: { actor: Actor; notify: (message: string, error?: boolean) => void }) {
-  const [users, setUsers] = useState<AccessUser[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [editing, setEditing] = useState<AccessUser | null>(null), [search, setSearch] = useState("");
+  const [users, setUsers] = useState<AccessUser[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [editing, setEditing] = useState<AccessUser | null>(null), [resetting, setResetting] = useState<AccessUser | null>(null), [search, setSearch] = useState("");
   const load = useCallback(async () => { setBusy(true); setError(""); try { setUsers((await accessRequest()).users); } catch (error) { setError(message(error)); } finally { setBusy(false); } }, []);
   useEffect(() => { if (canManageAccess(actor)) void load(); }, [actor, load]);
   if (!canManageAccess(actor)) return <div className="callout danger">User Access permission is required.</div>;
@@ -31,10 +31,32 @@ export function UserAccessPage({ actor, notify }: { actor: Actor; notify: (messa
       <td><strong>{user.name}</strong><small className="fg-account-email">{user.email}</small></td><td>{user.role}{user.finishedGoods && <small className="fg-account-email">{user.finishedGoods.department}</small>}</td>
       <td><Badge tone={user.role === "Administrator" || user.canManageUsers ? "blue" : "neutral"}>{user.role === "Administrator" || user.canManageUsers ? "Can manage users" : "Staff"}</Badge></td>
       <td>{user.plants.map(plant => `Plant ${plant}`).join(", ") || "—"}</td><td>{user.finishedGoods ? fgSections.filter(section => user.finishedGoods!.sections.includes(section.id)).map(section => section.label).join(", ") || "View only" : "—"}</td>
-      <td><Badge tone={user.active ? "green" : "red"}>{user.active ? "Active" : "Inactive"}</Badge></td><td><Button size="sm" disabled={!isLive || user.id === actor.id || (actor.role !== "Administrator" && user.role === "Administrator")} onClick={() => setEditing(user)}><Pencil size={14} />Edit access</Button></td>
+      <td><Badge tone={user.active ? "green" : "red"}>{user.active ? "Active" : "Inactive"}</Badge></td><td><div className="access-account-actions"><Button size="sm" disabled={!isLive || user.id === actor.id || (actor.role !== "Administrator" && user.role === "Administrator")} onClick={() => setEditing(user)}><Pencil size={14} />Edit access</Button><Button size="sm" disabled={!isLive || !canResetStaffPassword(actor, user)} onClick={() => setResetting(user)}><KeyRound size={14} />Reset password</Button></div></td>
     </tr>)}</tbody></table></div>{busy && <p className="subtle" role="status">Loading company accounts…</p>}</section>
     {editing && <AccessEditor actor={actor} user={editing} close={() => setEditing(null)} save={async change => { const result = await accessRequest(change); setUsers(result.users); setEditing(null); notify("User access updated and recorded in the access history."); }} />}
+    {resetting && <StaffPasswordResetDialog user={resetting} close={() => setResetting(null)} saved={() => { setResetting(null); notify("Staff password reset. Share the temporary password privately; they can change it after signing in."); }} />}
   </>;
+}
+
+function StaffPasswordResetDialog({ user, close, saved }: { user: AccessUser; close: () => void; saved: () => void }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  return <Modal open onOpenChange={open => { if (!open && !busy) close(); }} title={`Reset password for ${user.name}`} description={user.email}>
+    <p className="subtle">Set a temporary password and share it privately with this person. They can choose their own password using Change password after signing in.</p>
+    <form onSubmit={async event => {
+      event.preventDefault(); if (busy) return; const form = event.currentTarget, data = new FormData(form), password = String(data.get("password"));
+      setError(""); if (password !== data.get("confirm")) { setError("The passwords do not match."); return; } setBusy(true);
+      try {
+        const result = await supabase().functions.invoke("pqms?module=access&action=reset-password", { body: { id: user.id, version: user.version, password, reason: String(data.get("reason")) } });
+        if (result.error) throw new Error(await backendError(result.error)); if (result.data?.error) throw new Error(result.data.error);
+        if (!result.data?.reset) throw new Error("The reset could not be confirmed. Refresh before retrying."); form.reset(); saved();
+      } catch (error) { setError(message(error)); } finally { setBusy(false); }
+    }}>
+      <Field label="Temporary password"><input name="password" type="password" minLength={8} maxLength={128} required autoComplete="new-password" disabled={busy} /></Field>
+      <Field label="Confirm temporary password"><input name="confirm" type="password" minLength={8} maxLength={128} required autoComplete="new-password" disabled={busy} /></Field>
+      <Field label="Reason for reset"><textarea name="reason" required minLength={5} maxLength={500} disabled={busy} placeholder="For example, staff member forgot their password…" /></Field>
+      {error && <div className="callout danger" role="alert">{error}</div>}<div className="modal-actions"><Button type="button" disabled={busy} onClick={close}>Cancel</Button><Button variant="primary" disabled={busy}>{busy ? "Resetting password…" : "Reset staff password"}</Button></div>
+    </form>
+  </Modal>;
 }
 
 function AccessEditor({ actor, user, close, save }: { actor: Actor; user: AccessUser; close: () => void; save: (change: AccessChange) => Promise<void> }) {

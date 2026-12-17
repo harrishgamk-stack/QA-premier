@@ -19,6 +19,23 @@ export interface AccessUser {
 }
 export type AccessChange = Pick<AccessUser, "id" | "role" | "active" | "canManageUsers" | "plants" | "version" | "deniedCommands" | "finishedGoods"> & { reason: string };
 export function canManageAccess(actor: Actor) { return actor.role === "Administrator" || actor.canManageUsers === true; }
+export function canResetStaffPassword(actor: Actor, target: AccessUser) {
+  return canManageAccess(actor) && target.active && target.id !== actor.id && (actor.role === "Administrator" || (target.role !== "Administrator" && !target.canManageUsers));
+}
+export interface StaffPasswordReset { id: string; version: number; password: string; reason: string }
+export async function resetStaffPassword(actor: Actor, target: AccessUser, input: StaffPasswordReset, operations: { record: (status: "requested" | "completed" | "failed", reason: string) => Promise<void>; updatePassword: (id: string, password: string) => Promise<void> }) {
+  if (!canResetStaffPassword(actor, target)) throw new Error(target.id === actor.id ? "Use Change password to change your own password." : "You cannot reset this account's password.");
+  if (input.id !== target.id || input.version !== target.version) throw new Error("This user's access changed. Refresh and retry.");
+  if (typeof input.password !== "string" || input.password.length < 8 || input.password.length > 128 || /[\u0000-\u001f\u007f]/.test(input.password)) throw new Error("Use a temporary password of 8–128 characters without control characters.");
+  if (typeof input.reason !== "string" || input.reason.trim().length < 5 || input.reason.length > 500) throw new Error("Enter a reason of 5–500 characters.");
+  const reason = input.reason.trim();
+  // Only the status and reason reach the audit callback. Credentials never do.
+  await operations.record("requested", reason);
+  try { await operations.updatePassword(target.id, input.password); }
+  catch (error) { try { await operations.record("failed", reason); } catch {} throw error; }
+  try { await operations.record("completed", reason); }
+  catch { throw new Error("The password was reset, but the completion record could not be saved. Contact your Administrator before retrying."); }
+}
 export function validateAccessChange(actor: Actor, target: AccessUser, input: AccessChange): AccessChange {
   if (!canManageAccess(actor)) throw new Error("User Access permission is required.");
   if (target.id === actor.id) throw new Error("Another access administrator must change your own permissions.");
