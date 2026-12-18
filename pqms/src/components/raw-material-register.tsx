@@ -508,12 +508,14 @@ function RawMaterialRegister({
         <section className="panel">
           <div className="rm-master-heading">
             <h2>{tab}</h2>
-            {rmCanManage(actor) && (
+            {(rmCanManage(actor) || master.canAddMasters) && (
               <div className="actions">
-                <Button onClick={() => setImportKind("masters")}>
-                  <Upload size={15} />
-                  Import masters
-                </Button>
+                {rmCanManage(actor) && (
+                  <Button onClick={() => setImportKind("masters")}>
+                    <Upload size={15} />
+                    Import masters
+                  </Button>
+                )}
                 <Button
                   variant="primary"
                   onClick={() =>
@@ -1761,12 +1763,19 @@ function MasterEditor({
               <Field label="Approval status">
                 <Select
                   value={data.approval}
+                  disabled={!rmCanManage(actor)}
                   onChange={(event) => set("approval", event.target.value)}
                 >
                   <option>Pending</option>
                   <option>Approved</option>
                   <option>Rejected</option>
                 </Select>
+                {!rmCanManage(actor) && (
+                  <small>
+                    New suppliers start Pending. A QA Manager or Administrator
+                    reviews approval.
+                  </small>
+                )}
               </Field>
             </>
           ) : (

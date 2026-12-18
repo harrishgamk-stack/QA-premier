@@ -38,6 +38,8 @@ The register keeps its intake snapshots. Inspection-linked delivery fields are p
 
 ## Masters and configuration
 
+The owner separately authorized Farez to add missing materials and suppliers. His protected `rm-add-masters` grant enables **Add material** and **Add supplier**. These are create-only rights; editing existing masters, bulk imports and supplier approval remain with QA Managers/Administrators. New suppliers start Pending. Delegated creation rejects existing normalized names and duplicate codes, respects active-account/settings/plant restrictions and records the real operator in the master audit. The grant is stored in protected permissions, never Auth user metadata. Migration `20261218082514_rm_delegate_master_creation.sql` implements these checks.
+
 Administrator and QA Manager accounts manage **Material Master** and **Supplier Master**. Suppliers have codes, names, optional contacts, approval status and active state. Materials have codes, names, one default supplier, alternative authorized suppliers, optional A/C/GMP/LD default, unit, optional kg conversion and active state. Codes are unique after trimming/case normalization. Master edits use expected versions, reasons and immutable audit history. No hard-delete operation is exposed. Earlier record names, suppliers and conversion factors remain snapshots when defaults change.
 
 Only Administrator configures **Numbering & plants**. Before real entry:

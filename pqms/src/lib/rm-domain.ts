@@ -117,6 +117,7 @@ export interface RmStats {
   missingCoa: number;
 }
 export interface RmBootstrap {
+  canAddMasters?: boolean;
   canSetNumber?: boolean;
   suppliers: RmSupplier[];
   materials: RmMaterial[];

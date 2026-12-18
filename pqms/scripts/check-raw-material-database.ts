@@ -733,6 +733,151 @@ export async function checkRawMaterialDatabase(db: PGlite) {
   console.log(
     "PASS: delegated number setting is audited, checks active permission/version/format/reservations, consumes no number, continues after Set and preserves other months.",
   );
+  await assert.rejects(
+    () =>
+      rpc("rm_write_master", qa, [
+        "supplier",
+        JSON.stringify({
+          ...supplier,
+          id: crypto.randomUUID(),
+          code: "SYN-NEW-SUP",
+          approval: "Pending",
+        }),
+      ]),
+    /QA administrator/,
+  );
+  await db.exec("reset role");
+  await db.query(
+    "insert into public.user_permissions values($1,'rm-add-masters',true)",
+    [qa.id],
+  );
+  await db.exec("set role service_role");
+  assert.equal(
+    (await rpc<{ canAddMasters: boolean }>("rm_bootstrap", qa)).canAddMasters,
+    true,
+  );
+  const freshSupplier = {
+    ...supplier,
+    id: crypto.randomUUID(),
+    code: "SYN-NEW-SUP",
+    name: "Synthetic new supplier",
+    approval: "Pending",
+  };
+  const savedSupplier = await rpc<{ version: number; approval: string }>(
+    "rm_write_master",
+    qa,
+    ["supplier", JSON.stringify(freshSupplier)],
+  );
+  assert.equal(savedSupplier.approval, "Pending");
+  assert.equal(savedSupplier.version, 1);
+  await assert.rejects(
+    () =>
+      rpc("rm_write_master", qa, [
+        "supplier",
+        JSON.stringify({
+          ...freshSupplier,
+          id: crypto.randomUUID(),
+          code: "SYN-FORGE-SUP",
+          approval: "Approved",
+        }),
+      ]),
+    /must start Pending/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_write_master", qa, [
+        "supplier",
+        JSON.stringify({
+          ...freshSupplier,
+          id: crypto.randomUUID(),
+          code: "SYN-DUP-SUP",
+          name: "  SYNTHETIC   NEW SUPPLIER ",
+        }),
+      ]),
+    /already listed/,
+  );
+  const freshMaterial = {
+    ...material,
+    id: crypto.randomUUID(),
+    code: "SYN-NEW-MAT",
+    name: "Synthetic new material",
+    default_supplier_id: freshSupplier.id,
+    suppliers: [freshSupplier.id],
+    default_plant: "A",
+  };
+  const savedMaterial = await rpc<{ version: number }>("rm_write_master", qa, [
+    "material",
+    JSON.stringify(freshMaterial),
+  ]);
+  assert.equal(savedMaterial.version, 1);
+  await assert.rejects(
+    () =>
+      rpc("rm_write_master", qa, [
+        "material",
+        JSON.stringify({
+          ...freshMaterial,
+          version: 1,
+          name: "Unauthorized edit",
+          reason: "Attempt to alter existing master",
+        }),
+      ]),
+    /QA administrator/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_write_master", qa, [
+        "supplier",
+        JSON.stringify({
+          ...freshSupplier,
+          version: 1,
+          approval: "Approved",
+          reason: "Attempt to approve supplier",
+        }),
+      ]),
+    /QA administrator/,
+  );
+  const masterAudit = await db.query<{ actor_id: string; actor_name: string }>(
+    "select actor_id,actor_name from public.rm_audit where entity_id=$1",
+    [freshMaterial.id],
+  );
+  assert.equal(masterAudit.rows[0].actor_id, qa.id);
+  assert.equal(masterAudit.rows[0].actor_name, qa.name);
+  await db.exec("reset role");
+  await db.query(
+    "insert into public.user_permissions values($1,'settings',false)",
+    [qa.id],
+  );
+  await db.exec("set role service_role");
+  assert.equal(
+    (await rpc<{ canAddMasters: boolean }>("rm_bootstrap", qa)).canAddMasters,
+    false,
+  );
+  await db.exec("reset role");
+  await db.query(
+    "delete from public.user_permissions where user_id=$1 and permission='settings'",
+    [qa.id],
+  );
+  await db.query(
+    "update public.user_permissions set allowed=false where user_id=$1 and permission='rm-add-masters'",
+    [qa.id],
+  );
+  await db.exec("set role service_role");
+  await assert.rejects(
+    () =>
+      rpc("rm_write_master", qa, [
+        "material",
+        JSON.stringify({
+          ...freshMaterial,
+          id: crypto.randomUUID(),
+          code: "SYN-REVOKED-MAT",
+          name: "Synthetic revoked material",
+        }),
+      ]),
+    /QA administrator/,
+  );
+  console.log(
+    "PASS: delegated operators can add new materials and pending suppliers with real audit identity, but cannot approve suppliers, edit existing masters, add duplicate names or retain revoked access.",
+  );
   console.log(
     "PASS: monthly counters start independently, continue historical months, preserve void reservations, validate pack expressions and retain incomplete/discrepant historical values.",
   );

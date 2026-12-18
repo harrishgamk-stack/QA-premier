@@ -149,7 +149,11 @@ export async function rmRequest<T>(
     };
   };
   if (action === "bootstrap")
-    result = { ...state, canSetNumber: actor.role === "Administrator" };
+    result = {
+      ...state,
+      canSetNumber: actor.role === "Administrator",
+      canAddMasters: rmCanManage(actor),
+    };
   else if (action === "number-state") result = numberState(parameters.date);
   else if (action === "set-number") {
     if (actor.role !== "Administrator")
