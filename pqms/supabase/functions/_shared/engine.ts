@@ -355,6 +355,15 @@ export function execute(
   };
   const reason = () => text(d.reason, "Reason");
   switch (command.type) {
+    case "register-raw-inspection": {
+      requireRole(actor,["Administrator","QA Manager","QA Inspector"]);
+      const next=makeLot({...d,category:"RM"},actor);
+      next.rawRegisterId=text(d.rawRegisterId,"Incoming register reference");
+      next.analysisNumber=text(d.analysisNumber,"Analysis number");
+      if(s.lots.some(existing=>existing.rawRegisterId===next.rawRegisterId||duplicateKey(existing)===duplicateKey(next)))throw new Error("This register entry or receipt already has an inspection.");
+      s.lots.unshift(next);
+      break;
+    }
     case "register": {
       requireRole(actor, ["Warehouse"]);
       const next = makeLot(d, actor);

@@ -1,0 +1,602 @@
+import type { PGlite } from "@electric-sql/pglite";
+import assert from "node:assert/strict";
+import { execute } from "../src/lib/engine";
+import type { Actor, State } from "../src/lib/model";
+import { rmNewDraft, type RmDraft, type RmRecord } from "../src/lib/rm-domain";
+export async function checkRawMaterialDatabase(db: PGlite) {
+  await db.exec("reset role");
+  const admin: Actor = {
+      id: crypto.randomUUID(),
+      name: "RM fixture administrator",
+      role: "Administrator",
+      plants: ["Plant A", "Plant C"],
+    },
+    qa: Actor = {
+      id: crypto.randomUUID(),
+      name: "RM fixture inspector",
+      role: "QA Inspector",
+      plants: ["Plant A"],
+    },
+    qa2: Actor = {
+      id: crypto.randomUUID(),
+      name: "RM fixture inspector two",
+      role: "QA Inspector",
+      plants: ["Plant A"],
+    },
+    outsider: Actor = {
+      id: crypto.randomUUID(),
+      name: "RM fixture warehouse",
+      role: "Warehouse",
+      plants: ["Plant C"],
+    };
+  for (const actor of [admin, qa, qa2, outsider]) {
+    await db.query("insert into auth.users values($1)", [actor.id]);
+    await db.query(
+      "insert into public.profiles(id,display_name,role_id)values($1,$2,$3)",
+      [actor.id, actor.name, actor.role],
+    );
+    for (const plant of actor.plants)
+      await db.query("insert into public.user_plant_access values($1,$2)", [
+        actor.id,
+        plant === "Plant A" ? "A" : "C",
+      ]);
+  }
+  await db.exec("set role authenticated");
+  await assert.rejects(
+    () => db.query("select * from public.rm_records"),
+    /permission denied/,
+  );
+  await assert.rejects(
+    () => db.query("select public.rm_bootstrap($1)", [qa.id]),
+    /permission denied/,
+  );
+  await db.exec("reset role");
+  await db.exec("set role service_role");
+  const rpc = async <T>(name: string, actor: Actor, args: unknown[] = []) => {
+    const values = [actor.id, ...args],
+      query = `select public.${name}(${values.map((_, i) => `$${i + 1}`).join(",")}) as value`;
+    return (await db.query<{ value: T }>(query, values)).rows[0].value;
+  };
+  const supplier = {
+    id: crypto.randomUUID(),
+    code: "SYN-RM-S1",
+    name: "Synthetic supplier one",
+    contact: "",
+    approval: "Approved",
+    active: true,
+    version: 0,
+  };
+  const alternate = {
+    ...supplier,
+    id: crypto.randomUUID(),
+    code: "SYN-RM-S2",
+    name: "Synthetic alternative supplier",
+  };
+  const rejected = {
+    ...supplier,
+    id: crypto.randomUUID(),
+    code: "SYN-RM-S3",
+    name: "Synthetic rejected supplier",
+    approval: "Rejected",
+  };
+  for (const item of [supplier, alternate, rejected])
+    await rpc("rm_write_master", admin, ["supplier", JSON.stringify(item)]);
+  const material = {
+    id: crypto.randomUUID(),
+    code: "SYN-RM-M1",
+    name: "Synthetic register material",
+    default_supplier_id: supplier.id,
+    suppliers: [supplier.id, alternate.id, rejected.id],
+    default_plant: "GMP",
+    uom: "drum",
+    kg_factor: 5,
+    active: true,
+    version: 0,
+  };
+  await rpc("rm_write_master", admin, ["material", JSON.stringify(material)]);
+  await assert.rejects(
+    () =>
+      rpc("rm_write_master", qa, [
+        "material",
+        JSON.stringify({
+          ...material,
+          id: crypto.randomUUID(),
+          code: "FORBIDDEN",
+        }),
+      ]),
+    /QA administrator/,
+  );
+  const draft = (index: number): RmDraft => ({
+    ...rmNewDraft(),
+    materialId: material.id,
+    supplierId: alternate.id,
+    plant: "GMP",
+    date: "2026-12-18",
+    deliveryOrder: `SYN-DO-${index}`,
+    lotNumber: `SYN-LOT-${index}`,
+    quantity: 2,
+    qtyKg: 999,
+    coa: "Pending verification",
+  });
+  await assert.rejects(
+    () => rpc("rm_save_record", qa, [JSON.stringify(draft(0))]),
+    /mapping/,
+  );
+  const config = {
+    prefix: "TEST/",
+    suffix: "/R",
+    width: 4,
+    next_number: 900,
+    version: 1,
+    gmp: "A",
+    ld: "C",
+    reason: "Synthetic numbering fixture; not company configuration",
+  };
+  await assert.rejects(
+    () => rpc("rm_configure", qa, [JSON.stringify(config)]),
+    /Administrator setup/,
+  );
+  await rpc("rm_configure", admin, [JSON.stringify(config)]);
+  const entries = await Promise.all(
+    Array.from({ length: 8 }, (_, i) =>
+      rpc<RmRecord>("rm_save_record", i % 2 ? qa : qa2, [
+        JSON.stringify({
+          ...draft(i),
+          sign: "FORGED SIGN",
+          status: "Approved",
+        }),
+      ]),
+    ),
+  );
+  assert.equal(new Set(entries.map((row) => row.analysis_no)).size, 8);
+  assert.deepEqual(
+    entries.map((row) => row.analysis_no).sort(),
+    Array.from({ length: 8 }, (_, i) => `TEST/0${900 + i}/R`),
+  );
+  assert(
+    entries.every(
+      (row) => row.data.qtyKg === 10 && row.data.sign !== "FORGED SIGN",
+    ),
+  );
+  const defaultSupplier = await db.query<{ default_supplier_id: string }>(
+    "select default_supplier_id from public.rm_materials where id=$1",
+    [material.id],
+  );
+  assert.equal(defaultSupplier.rows[0].default_supplier_id, supplier.id);
+  const list = await rpc<{ rows: RmRecord[]; count: number }>(
+    "rm_read_register",
+    qa,
+    [JSON.stringify({ size: 50 })],
+  );
+  assert.equal(list.count, 8);
+  assert(
+    list.rows.every(
+      (row) =>
+        row.status === "Pending inspection" &&
+        row.coa === "Pending verification",
+    ),
+  );
+  const outsiderList = await rpc<{ count: number }>(
+    "rm_read_register",
+    outsider,
+    [JSON.stringify({})],
+  );
+  assert.equal(outsiderList.count, 0);
+  await assert.rejects(
+    () => rpc("rm_save_record", outsider, [JSON.stringify(draft(50))]),
+    /QA sign-off/,
+  );
+  const beforeFailure = await rpc<{ next_number: number }>(
+    "rm_bootstrap",
+    admin,
+  ).then(
+    (value) =>
+      (value as unknown as { numbering: { next_number: number } }).numbering
+        .next_number,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({ ...draft(20), supplierId: rejected.id }),
+      ]),
+    /approved supplier/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({ ...draft(21), quantity: 0 }),
+      ]),
+    /Quantity/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({ ...draft(22), quantity: null }),
+      ]),
+    /Incomplete/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({
+          ...draft(23),
+          coa: "Verified",
+          coaPresent: false,
+          coaReason: "Paper review",
+        }),
+      ]),
+    /present/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({ ...draft(24), lotNumber: "SYN-LOT-0" }),
+      ]),
+    /Potential repeated/,
+  );
+  const afterFailure = (
+    await rpc<{ numbering: { next_number: number } }>("rm_bootstrap", admin)
+  ).numbering.next_number;
+  assert.equal(beforeFailure, afterFailure);
+  const repeat = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify({
+      ...draft(24),
+      lotNumber: "SYN-LOT-0",
+      duplicateReason: "Separate legitimate repeat delivery",
+    }),
+  ]);
+  await rpc("rm_void_record", qa, [
+    repeat.id,
+    repeat.version,
+    "Synthetic cancelled delivery",
+  ]);
+  const afterVoid = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify(draft(25)),
+  ]);
+  assert.notEqual(afterVoid.analysis_no, repeat.analysis_no);
+  await assert.rejects(
+    () =>
+      rpc("rm_configure", admin, [
+        JSON.stringify({ ...config, version: 2, next_number: 900 }),
+      ]),
+    /cannot move backwards/,
+  );
+  const old = entries[0],
+    changed = {
+      ...old.data,
+      version: old.version,
+      remarks: "Synthetic correction",
+      reason: "Correct the intake remark",
+    };
+  const corrected = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify(changed),
+  ]);
+  assert.equal(corrected.analysis_no, old.analysis_no);
+  assert.equal(corrected.version, 2);
+  await rpc("rm_write_master", admin, [
+    "material",
+    JSON.stringify({
+      ...material,
+      version: 1,
+      kg_factor: 100,
+      reason: "Synthetic future delivery conversion update",
+    }),
+  ]);
+  const snapshotCorrection = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify({
+      ...corrected.data,
+      version: corrected.version,
+      reason: "Correct a note after master change",
+    }),
+  ]);
+  assert.equal(snapshotCorrection.data.qtyKg, 10);
+  assert.equal(snapshotCorrection.data.material.kg_factor, 5);
+  await assert.rejects(
+    () => rpc("rm_save_record", qa, [JSON.stringify(changed)]),
+    /Record changed/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({
+          ...corrected.data,
+          version: null,
+          reason: "Invalid null version",
+        }),
+      ]),
+    /Incomplete/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({
+          ...snapshotCorrection.data,
+          version: snapshotCorrection.version,
+          reason: "",
+        }),
+      ]),
+    /Reason for correction/,
+  );
+  const oldCount = (
+    await rpc<{ count: number }>("rm_read_register", qa, ["{}"])
+  ).count;
+  const historical = {
+    draft: { ...draft(100), duplicateReason: "Historical fixture delivery" },
+    historical: {
+      analysisNo: "TEST/9999/R",
+      coa: "OK",
+      sign: "Legacy source person",
+      row: 10,
+    },
+  };
+  const invalid = {
+    draft: { ...draft(101), quantity: -1 },
+    historical: { analysisNo: "SYN-INVALID", coa: "", sign: "", row: 11 },
+  };
+  await assert.rejects(
+    () =>
+      rpc("rm_import_records", qa, [
+        JSON.stringify([historical, invalid]),
+        "a".repeat(64),
+        "Synthetic fixture.xlsx",
+      ]),
+    /Quantity/,
+  );
+  assert.equal(
+    (await rpc<{ count: number }>("rm_read_register", qa, ["{}"])).count,
+    oldCount,
+  );
+  const imported = await rpc<{ imported: number; duplicates: number }>(
+    "rm_import_records",
+    qa,
+    [JSON.stringify([historical]), "a".repeat(64), "Synthetic fixture.xlsx"],
+  );
+  assert.equal(imported.imported, 1);
+  const replay = await rpc<{ duplicates: number }>("rm_import_records", qa, [
+    JSON.stringify([historical]),
+    "a".repeat(64),
+    "Synthetic fixture.xlsx",
+  ]);
+  assert.equal(replay.duplicates, 1);
+  const historicalRow = (
+    await rpc<{ rows: RmRecord[] }>("rm_read_register", qa, [
+      JSON.stringify({ search: "TEST/9999/R" }),
+    ])
+  ).rows[0];
+  assert.equal(historicalRow.coa, "Pending verification");
+  assert.equal(historicalRow.data.historical?.sign, "Legacy source person");
+  assert.equal(historicalRow.data.sign, qa.name);
+  assert.equal(historicalRow.data.qtyKg, 999);
+  assert.equal(historicalRow.data.material.kg_factor, null);
+  const next = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify(draft(102)),
+  ]);
+  assert.equal(next.analysis_no, "TEST/10000/R");
+  const workflow = (
+    await db.query<{ version: number; state: State }>(
+      "select version,state from public.workflow_state where id=1",
+    )
+  ).rows[0];
+  const nextState = execute(workflow.state, qa, {
+    type: "register-raw-inspection",
+    data: {
+      rawRegisterId: next.id,
+      analysisNumber: next.analysis_no,
+      grn: "SYN-RM-GRN",
+      line: "1",
+      deliveryOrder: next.data.deliveryOrder,
+      code: material.code,
+      name: material.name,
+      supplier: alternate.name,
+      batch: next.data.lotNumber,
+      quantity: 2,
+      uom: "drum",
+      received: next.received_date,
+      manufactured: "",
+      expires: "",
+      plant: "Plant A",
+      coa: false,
+    },
+  });
+  const lot = nextState.lots.find((row) => row.rawRegisterId === next.id)!;
+  assert(lot.documents.every((doc) => doc.result === "Pending"));
+  await rpc("rm_link_inspection", qa, [
+    next.id,
+    next.version,
+    workflow.version,
+    JSON.stringify(nextState),
+    lot.id,
+  ]);
+  const linked = (
+    await rpc<{ rows: RmRecord[] }>("rm_read_register", qa, [
+      JSON.stringify({ search: next.analysis_no }),
+    ])
+  ).rows[0];
+  assert.equal(linked.lot_id, lot.id);
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({
+          ...linked.data,
+          version: linked.version,
+          quantity: 3,
+          reason: "Try changing linked quantity",
+        }),
+      ]),
+    /existing Incoming QA/,
+  );
+  await rpc("rm_save_record", qa, [
+    JSON.stringify({
+      ...linked.data,
+      version: linked.version,
+      remarks: "Linked intake remark corrected",
+      reason: "Document an allowed intake correction",
+    }),
+  ]);
+  await assert.rejects(
+    () => db.query("update public.rm_audit set reason='tamper'"),
+    /permission denied/,
+  );
+  await assert.rejects(
+    () => db.query("delete from public.rm_number_ledger"),
+    /permission denied/,
+  );
+  await db.exec("reset role");
+  await db.query("update public.profiles set active=false where id=$1", [
+    qa2.id,
+  ]);
+  await db.exec("set role service_role");
+  await assert.rejects(() => rpc("rm_bootstrap", qa2), /Incoming QA access/);
+  const configuration = (
+    await rpc<{ numbering: { version: number } }>("rm_bootstrap", admin)
+  ).numbering;
+  await rpc("rm_configure", admin, [
+    JSON.stringify({
+      ...config,
+      mode: "monthly",
+      prefix: "R{Y}{MM}",
+      suffix: "",
+      width: 3,
+      next_number: 1,
+      version: configuration.version,
+      gmp: "",
+      ld: "",
+      reason: "Explicit monthly numbering fixture",
+    }),
+  ]);
+  const november = {
+    ...draft(300),
+    plant: "A",
+    date: "2026-11-27",
+    quantity: 50,
+    quantityText: "50 X 25KG",
+    qtyKg: 1000,
+  };
+  await rpc("rm_import_records", qa, [
+    JSON.stringify([
+      {
+        draft: november,
+        historical: {
+          analysisNo: "R611249",
+          coa: "OK",
+          sign: "Source inspector",
+          row: 5,
+        },
+      },
+    ]),
+    "b".repeat(64),
+    "Synthetic monthly source.xlsx",
+  ]);
+  const missing = {
+    ...draft(301),
+    plant: "A",
+    date: "2026-11-27",
+    quantity: null,
+    qtyKg: null,
+    deliveryOrder: "",
+  };
+  await rpc("rm_import_records", qa, [
+    JSON.stringify([
+      {
+        draft: missing,
+        historical: {
+          analysisNo: "R611248",
+          coa: "OK",
+          sign: "Source inspector",
+          row: 6,
+        },
+      },
+    ]),
+    "b".repeat(64),
+    "Synthetic monthly source.xlsx",
+  ]);
+  const historicalMissing = (
+    await rpc<{ rows: RmRecord[] }>("rm_read_register", qa, [
+      JSON.stringify({ search: "R611248" }),
+    ])
+  ).rows[0];
+  assert.equal(historicalMissing.data.quantity, null);
+  assert.equal(historicalMissing.data.deliveryOrder, "");
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({ ...missing, id: crypto.randomUUID() }),
+      ]),
+    /Quantity is required/,
+  );
+  const monthly = await Promise.all(
+    Array.from({ length: 6 }, (_, i) =>
+      rpc<RmRecord>("rm_save_record", qa, [
+        JSON.stringify({
+          ...draft(310 + i),
+          plant: "A",
+          quantity: 25,
+          quantityText: "25 X 20KG",
+          qtyKg: 1,
+        }),
+      ]),
+    ),
+  );
+  assert.deepEqual(
+    monthly.map((r) => r.analysis_no).sort(),
+    Array.from({ length: 6 }, (_, i) => `R61200${i + 1}`),
+  );
+  assert(monthly.every((r) => r.data.qtyKg === 500));
+  const backdated = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify({ ...draft(320), plant: "A", date: "2026-11-27" }),
+  ]);
+  assert.equal(backdated.analysis_no, "R611250");
+  const january = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify({
+      ...draft(321),
+      plant: "A",
+      date: "2027-01-02",
+      quantity: 0.05,
+      quantityText: "50GM",
+    }),
+  ]);
+  assert.equal(january.analysis_no, "R701001");
+  assert.equal(january.data.qtyKg, 0.05);
+  await rpc("rm_void_record", qa, [
+    monthly[0].id,
+    monthly[0].version,
+    "Synthetic monthly void",
+  ]);
+  const monthlyAfterVoid = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify({ ...draft(322), plant: "A" }),
+  ]);
+  assert.equal(monthlyAfterVoid.analysis_no, "R612007");
+  const originalMismatch = (
+    await rpc<{ rows: RmRecord[] }>("rm_read_register", qa, [
+      JSON.stringify({ search: "R611249" }),
+    ])
+  ).rows[0];
+  assert.equal(originalMismatch.data.qtyKg, 1000);
+  const correctedNote = await rpc<RmRecord>("rm_save_record", qa, [
+    JSON.stringify({
+      ...originalMismatch.data,
+      version: originalMismatch.version,
+      remarks: "Keep source weight pending review",
+      reason: "Historical discrepancy remains uncorrected",
+    }),
+  ]);
+  assert.equal(correctedNote.data.qtyKg, 1000);
+  await assert.rejects(
+    () =>
+      rpc("rm_save_record", qa, [
+        JSON.stringify({
+          ...draft(323),
+          plant: "A",
+          quantity: 2,
+          quantityText: "25 X 20KG",
+        }),
+      ]),
+    /does not match/,
+  );
+  console.log(
+    "PASS: monthly counters start independently, continue historical months, preserve void reservations, validate pack expressions and retain incomplete/discrepant historical values.",
+  );
+  console.log(
+    "PASS: raw register enforces private scope, audited masters/configuration, unique save-time numbering, counter rollback, void reservation, duplicate justification, historical provenance/import rollback, immutable history and existing pending inspection linkage.",
+  );
+}

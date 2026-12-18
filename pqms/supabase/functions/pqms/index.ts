@@ -4,6 +4,7 @@ import type { Actor, State } from "../_shared/model.ts";
 import { handleFinishedGoods } from "./fg.ts";
 import { handleUserAccess } from "./access.ts";
 import { handleCoa } from "./coa.ts";
+import { handleRawMaterials } from "./rm.ts";
 
 // Supabase injects server credentials into the Edge runtime, never the frontend.
 const url = Deno.env.get("SUPABASE_URL")!;
@@ -87,6 +88,7 @@ Deno.serve(async (req) => {
     const { data:coaPermission,error:coaPermissionError }=await db.from("user_permissions").select("allowed").eq("user_id",user.id).eq("permission","coa").maybeSingle();
     if(coaPermissionError)throw new Error("Certificate permissions are unavailable.");
     actor.certificateOfAnalysis=["Administrator","Certificate of Analysis"].includes(actor.role) || coaPermission?.allowed === true;
+    if (new URL(req.url).searchParams.get("module") === "rm") return await handleRawMaterials(req,db,actor,respond);
     if (new URL(req.url).searchParams.get("module") === "coa") return await handleCoa(req, db, actor, respond);
     if (new URL(req.url).searchParams.get("module") === "access") return await handleUserAccess(req, db, actor, respond);
     if (new URL(req.url).searchParams.get("module") === "fg") return await handleFinishedGoods(req, db, actor, respond);
@@ -120,6 +122,7 @@ Deno.serve(async (req) => {
         },
         409,
       );
+    if(command.type==="register-raw-inspection")return respond({error:"Start this inspection from the Raw Material Incoming Register."},403);
     const { data: permissions, error: permissionError } = await db
       .from("user_permissions")
       .select("permission,allowed")

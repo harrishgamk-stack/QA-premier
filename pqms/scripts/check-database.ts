@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { execute } from "../src/lib/engine";
 import { emptyState, Actor } from "../src/lib/model";
+import { checkRawMaterialDatabase } from "./check-raw-material-database";
 async function main() {
   const db = new PGlite();
   await db.exec(`create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;
@@ -345,6 +346,7 @@ grant usage on schema public,auth,storage to authenticated,anon,service_role;gra
   await db.query("select public.pqms_update_user_access($1,$2::jsonb)",[fgAdminId,JSON.stringify({id:kjId,role:"Finished Goods",active:true,canManageUsers:true,plants:[],version:1,deniedCommands:[],finishedGoods:{department:"QA",sections:["intake","checks","release"]},certificateOfAnalysis:true,reason:"Delegate Certificate of Analysis access"})]);
   const coaGrant=await db.query<{allowed:boolean}>("select private.can_use_coa($1) as allowed",[kjId]);assert.equal(coaGrant.rows[0].allowed,true);
   console.log("PASS: COA enforces private access, normalized product reuse, saved details and parameter snapshots, fresh batch results, audited edits, stale-write rejection and delegated module access.");
+  await checkRawMaterialDatabase(db);
   await db.close();
 }
 main().catch((e) => {

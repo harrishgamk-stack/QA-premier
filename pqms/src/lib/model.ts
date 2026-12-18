@@ -126,6 +126,8 @@ export interface DocumentCheck {
 }
 export interface Lot {
   id: string;
+  rawRegisterId?: string;
+  analysisNumber?: string;
   grn: string;
   line: string;
   po: string;

@@ -118,6 +118,7 @@ export function LotDialog({
         ))}
       </div>
       <div className="lot-facts">
+        {lot.analysisNumber&&<div><small>ANALYSIS NO.</small><strong>{lot.analysisNumber}</strong></div>}
         <div>
           <small>SUPPLIER</small>
           <strong>{lot.supplier}</strong>

@@ -1,0 +1,229 @@
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
+import type { Actor, State } from "../_shared/model.ts";
+import { execute } from "../_shared/engine.ts";
+import {
+  rmCanRead,
+  rmCanWrite,
+  rmDate,
+  rmParseQuantity,
+  rmText,
+  validateRmDraft,
+  type RmBootstrap,
+  type RmDraft,
+  type RmRecord,
+} from "../_shared/rm-domain.ts";
+const check = (error: { message: string } | null) => {
+  if (error) throw new Error(error.message);
+};
+export async function handleRawMaterials(
+  req: Request,
+  db: SupabaseClient,
+  actor: Actor,
+  respond: (body: unknown, status?: number) => Response,
+): Promise<Response> {
+  if (!rmCanRead(actor))
+    return respond({ error: "Incoming QA plant access is required." }, 403);
+  const action = new URL(req.url).searchParams.get("action") || "list";
+  const rpc = async <T>(
+    name: string,
+    parameters: Record<string, unknown> = {},
+  ): Promise<T> => {
+    const { data, error } = await db.rpc(name, {
+      p_actor: actor.id,
+      ...parameters,
+    });
+    check(error);
+    return data as T;
+  };
+  if (req.method === "GET") {
+    const query = new URL(req.url).searchParams;
+    if (action === "bootstrap") return respond(await rpc("rm_bootstrap"));
+    if (action === "list") {
+      const from = query.get("from") || "",
+        to = query.get("to") || "";
+      rmDate(from, "From date", true);
+      rmDate(to, "To date", true);
+      if (from && to && from > to)
+        throw new Error("From date must be before To date.");
+      return respond(
+        await rpc("rm_read_register", {
+          p_filter: {
+            from,
+            to,
+            search: (query.get("search") || "").slice(0, 200),
+            plant: query.get("plant") || "",
+            status: query.get("status") || "",
+            page: Math.max(1, Math.floor(Number(query.get("page")) || 1)),
+            size: Math.min(
+              1000,
+              Math.max(1, Math.floor(Number(query.get("size")) || 50)),
+            ),
+          },
+        }),
+      );
+    }
+    if (action === "view") {
+      const id = rmText(query.get("id"), "Register ID", 36);
+      if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error("Invalid record.");
+      const { data: record, error } = await db
+        .from("rm_register_view")
+        .select("*")
+        .eq("id", id)
+        .in(
+          "plant_id",
+          actor.plants.map((plant) => (plant === "Plant A" ? "A" : "C")),
+        )
+        .single();
+      check(error);
+      const history = await db
+        .from("rm_audit")
+        .select(
+          "id,entity_type,entity_id,action,actor_name,reason,before_data,after_data,created_at",
+        )
+        .eq("entity_type", "record")
+        .eq("entity_id", id)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      check(history.error);
+      return respond({ record, audit: history.data || [] });
+    }
+    throw new Error("Unknown incoming register read.");
+  }
+  const raw = await req.text();
+  if (raw.length > 2_000_000)
+    return respond({ error: "Submit smaller import batches." }, 413);
+  const body = JSON.parse(raw);
+  if (action === "configure") {
+    if (actor.role !== "Administrator")
+      return respond({ error: "Administrator setup access is required." }, 403);
+    if (
+      !Number.isSafeInteger(body.next_number) ||
+      body.next_number < 1 ||
+      !Number.isInteger(body.width) ||
+      body.width < 1 ||
+      body.width > 15
+    )
+      throw new Error("Enter a valid next analysis number and minimum digits.");
+    rmText(body.reason, "Configuration reason", 2000);
+    return respond(await rpc("rm_configure", { p_data: body }));
+  }
+  if (action === "master")
+    return respond(
+      await rpc("rm_write_master", { p_kind: body.kind, p_data: body.data }),
+    );
+  if (action === "import-masters")
+    return respond(
+      await rpc("rm_import_masters", {
+        p_rows: body.rows,
+        p_hash: body.hash,
+        p_name: body.name,
+      }),
+    );
+  if (!rmCanWrite(actor))
+    return respond({ error: "Authorized QA access is required." }, 403);
+  if (action === "reserved-numbers")
+    return respond(
+      await rpc("rm_reserved_numbers", { p_numbers: body.numbers }),
+    );
+  if (action === "save") {
+    const master = await rpc<RmBootstrap>("rm_bootstrap");
+    let prior: RmRecord | undefined;
+    if (body.version > 0) {
+      const previous = await db
+        .from("rm_register_view")
+        .select("*")
+        .eq("id", body.id)
+        .in(
+          "plant_id",
+          actor.plants.map((plant) => (plant === "Plant A" ? "A" : "C")),
+        )
+        .single();
+      check(previous.error);
+      prior = previous.data as RmRecord;
+    }
+    const draft = validateRmDraft(actor, body as RmDraft, master, prior);
+    return respond({ record: await rpc("rm_save_record", { p_data: draft }) });
+  }
+  if (action === "void")
+    return respond(
+      await rpc("rm_void_record", {
+        p_id: body.id,
+        p_version: body.version,
+        p_reason: body.reason,
+      }),
+    );
+  if (action === "import")
+    return respond(
+      await rpc("rm_import_records", {
+        p_rows: body.rows,
+        p_hash: body.hash,
+        p_name: body.name,
+      }),
+    );
+  if (action === "inspection") {
+    const recordResult = await db
+      .from("rm_register_view")
+      .select("*")
+      .eq("id", body.id)
+      .in(
+        "plant_id",
+        actor.plants.map((plant) => (plant === "Plant A" ? "A" : "C")),
+      )
+      .single();
+    check(recordResult.error);
+    const record = recordResult.data as RmRecord;
+    if (record.voided || record.lot_id)
+      throw new Error("This record is voided or already has an inspection.");
+    const workflow = await db
+      .from("workflow_state")
+      .select("version,state")
+      .eq("id", 1)
+      .single();
+    check(workflow.error);
+    const old = workflow.data!;
+    const d = record.data;
+    if (
+      d.quantity === null ||
+      d.quantity <= 0 ||
+      !d.deliveryOrder ||
+      !d.lotNumber
+    )
+      throw new Error(
+        "Correct the missing historical quantity, D/O and lot details before starting an inspection.",
+      );
+    const next = execute(old.state as State, actor, {
+      type: "register-raw-inspection",
+      data: {
+        rawRegisterId: record.id,
+        analysisNumber: record.analysis_no,
+        grn: rmText(body.grn, "GRN"),
+        line: rmText(body.line, "Material line"),
+        po: body.po || "",
+        deliveryOrder: d.deliveryOrder,
+        code: d.material.code,
+        name: d.material.name,
+        category: "RM",
+        supplier: d.supplier.name,
+        batch: d.lotNumber,
+        quantity: d.quantity,
+        uom: rmParseQuantity(d.quantityText || "")?.uom || d.material.uom,
+        received: record.received_date,
+        manufactured: rmDate(body.manufactured, "Manufacturing date", true),
+        expires: d.expiry,
+        plant: record.plant_id === "A" ? "Plant A" : "Plant C",
+        coa: d.coaPresent,
+        sds: body.sds === true,
+      },
+    });
+    const lot = next.lots.find((lot) => lot.rawRegisterId === record.id)!;
+    await rpc("rm_link_inspection", {
+      p_id: record.id,
+      p_record_version: body.version,
+      p_expected_version: old.version,
+      p_state: next,
+      p_lot_id: lot.id,
+    });
+    return respond({ lotId: lot.id });
+  }
+  throw new Error("Unknown incoming register operation.");
+}

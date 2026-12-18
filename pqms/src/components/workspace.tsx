@@ -69,6 +69,7 @@ import { canManageAccess } from "@/lib/access-domain";
 import { UserAccessPage, ChangePasswordDialog } from "./user-access";
 import { CertificatesPage } from "./certificates";
 import { canUseCoa } from "@/lib/coa-domain";
+import { IncomingHub } from "./raw-material-register";
 
 const allDemoActors: Actor[] = [...demoActors, ...fgStaffSeed.map((person) => ({ id: `demo-fg-${person.staff_id}`, name: `${person.name} (demo)`, role: "Finished Goods" as const, plants: [], finishedGoods: { staffId: person.staff_id, department: person.department, sections: person.sections } }))];
 
@@ -916,6 +917,10 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
                 </section>
               </div>
             </>
+          ) : page === "Incoming materials" ? (
+            <IncomingHub actor={actor} notify={notify} openInspection={async id=>{const next=await loadState(actor);setState(next);setOpenId(id);}}>
+              <IncomingPage canReceive={isWarehouse} lots={queueLots} title={queueTitles[page]} onOpen={onOpen} onRegister={()=>setRegister(true)} onImport={()=>setImportOpen(true)}/>
+            </IncomingHub>
           ) : queueTitles[page] ? (
             <IncomingPage
               canReceive={isWarehouse}
