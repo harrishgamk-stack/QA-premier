@@ -10,6 +10,7 @@ import {
   rmInspectionStatus,
   rmParseQuantity,
   rmNumberPrefix,
+  rmReviewIssues,
   type RmBootstrap,
   type RmRecord,
   type RmMaterial,
@@ -169,6 +170,34 @@ const record = (index = 1): RmRecord => ({
   voided: false,
   created_at: "2026-12-18T00:00:00Z",
   updated_at: "2026-12-18T00:00:00Z",
+});
+test("review queue clears confirmed corrections while retaining source provenance", () => {
+  const row = record();
+  row.data.quantity = null;
+  row.data.qtyKg = null;
+  row.data.deliveryOrder = "";
+  row.data.historical = {
+    analysisNo: row.analysis_no,
+    coa: "OK",
+    sign: "Source QA",
+    source: "fixture.xlsx",
+    row: 5,
+    expiry: "23/47/2028",
+  };
+  row.data.expiry = "";
+  assert.equal(rmReviewIssues(row).length, 4);
+  row.data.quantity = 50;
+  row.data.quantityText = "50 X 25KG";
+  row.data.qtyKg = 1000;
+  row.data.deliveryOrder = "Confirmed source DO";
+  row.data.expiry = "2028-07-23";
+  assert.equal(rmReviewIssues(row).length, 1);
+  row.data.qtyKg = 1250;
+  assert.deepEqual(rmReviewIssues(row), []);
+  assert.equal(row.data.historical.expiry, "23/47/2028");
+  row.voided = true;
+  row.data.quantity = null;
+  assert.deepEqual(rmReviewIssues(row), []);
 });
 test("Material selection supplies reliable defaults, alternate deliveries never mutate the master, and next batches clear delivery fields", () => {
   const selected = rmSelectMaterial(rmNewDraft(), material);

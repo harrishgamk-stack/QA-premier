@@ -593,6 +593,146 @@ export async function checkRawMaterialDatabase(db: PGlite) {
       ]),
     /does not match/,
   );
+  const setState = await rpc<{ version: number; nextAnalysis: string }>(
+    "rm_number_state",
+    qa,
+    ["2026-12-18"],
+  );
+  assert.equal(setState.nextAnalysis, "R612008");
+  await assert.rejects(
+    () =>
+      rpc("rm_set_next_number", qa, [
+        "2026-12-18",
+        "R612050",
+        setState.version,
+        "Operator sequence correction",
+      ]),
+    /access is required/,
+  );
+  await db.exec("reset role");
+  await db.query(
+    "insert into public.user_permissions values($1,'rm-set-number',true)",
+    [qa.id],
+  );
+  await db.exec("set role service_role");
+  assert.equal(
+    (await rpc<{ canSetNumber: boolean }>("rm_bootstrap", qa)).canSetNumber,
+    true,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_set_next_number", qa, [
+        "2026-12-18",
+        "R612050",
+        null,
+        "Operator sequence correction",
+      ]),
+    /changed/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_set_next_number", qa, [
+        "2026-12-18",
+        "R612050",
+        setState.version,
+        "",
+      ]),
+    /reason/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_set_next_number", qa, [
+        "2026-12-18",
+        "R611050",
+        setState.version,
+        "Operator sequence correction",
+      ]),
+    /configured format/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_set_next_number", qa, [
+        "2026-12-18",
+        "R612001",
+        setState.version,
+        "Operator sequence correction",
+      ]),
+    /reserved/,
+  );
+  const ledgerBefore = (
+    await db.query<{ count: number }>(
+      "select count(*)::int as count from public.rm_number_ledger",
+    )
+  ).rows[0].count;
+  const setResult = await rpc<{ nextAnalysis: string; version: number }>(
+    "rm_set_next_number",
+    qa,
+    [
+      "2026-12-18",
+      "R612050",
+      setState.version,
+      "Operator confirmed next number in source register",
+    ],
+  );
+  assert.equal(setResult.nextAnalysis, "R612050");
+  assert.equal(
+    (
+      await db.query<{ count: number }>(
+        "select count(*)::int as count from public.rm_number_ledger",
+      )
+    ).rows[0].count,
+    ledgerBefore,
+  );
+  const afterSet = await Promise.all(
+    [330, 331].map((i) =>
+      rpc<RmRecord>("rm_save_record", qa, [
+        JSON.stringify({ ...draft(i), plant: "A" }),
+      ]),
+    ),
+  );
+  assert.deepEqual(afterSet.map((r) => r.analysis_no).sort(), [
+    "R612050",
+    "R612051",
+  ]);
+  assert.equal(
+    (await rpc<{ nextAnalysis: string }>("rm_number_state", qa, ["2027-01-02"]))
+      .nextAnalysis,
+    "R701002",
+  );
+  assert.equal(
+    (await rpc<{ nextAnalysis: string }>("rm_number_state", qa, ["2026-11-27"]))
+      .nextAnalysis,
+    "R611251",
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_set_next_number", qa, [
+        "2026-12-18",
+        "R612050",
+        setResult.version,
+        "Attempt to reuse assigned number",
+      ]),
+    /reserved/,
+  );
+  await db.exec("reset role");
+  await db.query(
+    "update public.user_permissions set allowed=false where user_id=$1 and permission='rm-set-number'",
+    [qa.id],
+  );
+  await db.exec("set role service_role");
+  await assert.rejects(
+    () =>
+      rpc("rm_set_next_number", qa, [
+        "2026-12-18",
+        "R612070",
+        setResult.version,
+        "Access was explicitly revoked",
+      ]),
+    /access is required/,
+  );
+  console.log(
+    "PASS: delegated number setting is audited, checks active permission/version/format/reservations, consumes no number, continues after Set and preserves other months.",
+  );
   console.log(
     "PASS: monthly counters start independently, continue historical months, preserve void reservations, validate pack expressions and retain incomplete/discrepant historical values.",
   );

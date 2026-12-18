@@ -117,8 +117,99 @@ export async function rmRequest<T>(
     };
   };
   let result: unknown;
-  if (action === "bootstrap") result = state;
-  else if (action === "reserved-numbers") {
+  const numberState = (received: string) => {
+    const config = state.numbering;
+    if (!config?.configured)
+      throw new Error("Administrator must configure numbering first.");
+    const prefix =
+      config.mode === "monthly"
+        ? rmNumberPrefix(config.prefix, received)
+        : config.prefix;
+    let counter =
+      config.mode === "monthly"
+        ? (config.monthly_starts?.[received.slice(0, 7)] ?? config.next_number)
+        : config.next_number;
+    for (const reserved of state.reserved)
+      if (reserved.startsWith(prefix) && reserved.endsWith(config.suffix)) {
+        const digits = reserved.slice(
+          prefix.length,
+          config.suffix ? -config.suffix.length : undefined,
+        );
+        if (/^\d+$/.test(digits))
+          counter = Math.max(counter, Number(digits) + 1);
+      }
+    return {
+      nextAnalysis:
+        prefix + String(counter).padStart(config.width, "0") + config.suffix,
+      version: config.version,
+      date: received,
+      canSetNumber: actor.role === "Administrator",
+      prefix,
+      counter,
+    };
+  };
+  if (action === "bootstrap")
+    result = { ...state, canSetNumber: actor.role === "Administrator" };
+  else if (action === "number-state") result = numberState(parameters.date);
+  else if (action === "set-number") {
+    if (actor.role !== "Administrator")
+      throw new Error("Set analysis number access is required.");
+    const current = numberState(data.date),
+      config = state.numbering!;
+    const digits = String(data.number).slice(
+        current.prefix.length,
+        config.suffix ? -config.suffix.length : undefined,
+      ),
+      counter = Number(digits);
+    if (
+      data.version !== config.version ||
+      !data.number.startsWith(current.prefix) ||
+      !data.number.endsWith(config.suffix) ||
+      !/^\d+$/.test(digits) ||
+      !Number.isSafeInteger(counter) ||
+      counter < 1 ||
+      data.number !==
+        current.prefix +
+          String(counter).padStart(config.width, "0") +
+          config.suffix ||
+      data.reason?.trim().length < 5
+    )
+      throw new Error("Review number format, version and reason.");
+    const reservedFloor = state.reserved.some(
+      (number) =>
+        number.startsWith(current.prefix) &&
+        number.endsWith(config.suffix) &&
+        Number(
+          number.slice(
+            current.prefix.length,
+            config.suffix ? -config.suffix.length : undefined,
+          ),
+        ) >= counter,
+    );
+    if (
+      reservedFloor ||
+      (config.mode !== "monthly" && counter < config.next_number)
+    )
+      throw new Error("Choose the next unused number.");
+    const before = structuredClone(config);
+    if (config.mode === "monthly")
+      config.monthly_starts = {
+        ...config.monthly_starts,
+        [data.date.slice(0, 7)]: counter,
+      };
+    else config.next_number = counter;
+    config.version++;
+    audit(
+      "numbering",
+      "1",
+      "Next analysis number set",
+      data.reason,
+      before,
+      config,
+    );
+    persist();
+    result = numberState(data.date);
+  } else if (action === "reserved-numbers") {
     if (!rmCanWrite(actor))
       throw new Error("Authorized QA access is required.");
     result = {
@@ -220,6 +311,7 @@ export async function rmRequest<T>(
       suffix: data.suffix,
       width: data.width,
       next_number: data.next_number,
+      monthly_starts: state.numbering?.monthly_starts || {},
       configured: true,
       version: (state.numbering?.version || 0) + 1,
     };
@@ -310,7 +402,11 @@ export async function rmRequest<T>(
         config.mode === "monthly"
           ? rmNumberPrefix(config.prefix, input.date)
           : config.prefix;
-      let counter = config.next_number;
+      let counter =
+        config.mode === "monthly"
+          ? (config.monthly_starts?.[input.date.slice(0, 7)] ??
+            config.next_number)
+          : config.next_number;
       if (config.mode === "monthly") {
         for (const reserved of state.reserved) {
           if (reserved.startsWith(prefix) && reserved.endsWith(config.suffix)) {

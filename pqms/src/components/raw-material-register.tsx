@@ -21,6 +21,7 @@ import {
   rmToday,
   rmParseQuantity,
   rmNumberPrefix,
+  rmReviewIssues,
   validateRmDraft,
   type RmAudit,
   type RmBootstrap,
@@ -49,7 +50,9 @@ const message = (error: unknown) =>
     ? error.message
     : "The operation could not be completed.";
 const date = (value: string) =>
-  value ? value.split("-").reverse().join("/") : "—";
+  /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value.split("-").reverse().join("/")
+    : value || "—";
 const escape = (text: unknown) =>
   String(text ?? "").replace(
     /[&<>"']/g,
@@ -104,6 +107,136 @@ export function IncomingHub({
     </>
   );
 }
+function SetAnalysisNumber({
+  actor,
+  close,
+  saved,
+}: {
+  actor: Actor;
+  close: () => void;
+  saved: (number: string) => void;
+}) {
+  const [receivedDate, setReceivedDate] = useState(rmToday()),
+    [number, setNumber] = useState(""),
+    [reason, setReason] = useState(""),
+    [current, setCurrent] = useState<{
+      nextAnalysis: string;
+      version: number;
+      date: string;
+    } | null>(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setCurrent(null);
+    setNumber("");
+    setError("");
+    if (receivedDate)
+      rmRequest<{ nextAnalysis: string; version: number; date: string }>(
+        actor,
+        "number-state",
+        { date: receivedDate },
+      )
+        .then((result) => {
+          if (active) {
+            setCurrent(result);
+            setNumber(result.nextAnalysis);
+          }
+        })
+        .catch((error) => {
+          if (active) setError(message(error));
+        });
+    return () => {
+      active = false;
+    };
+  }, [actor, receivedDate]);
+  return (
+    <Modal
+      open
+      title="Set analysis number"
+      description="Set the complete number for the next new delivery in this month. Following deliveries continue in order. Existing entries keep their numbers. Used and voided numbers cannot be reused."
+      onOpenChange={(open) => {
+        if (!open && !busy) close();
+      }}
+    >
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!current || current.date !== receivedDate || busy) return;
+          setBusy(true);
+          setError("");
+          try {
+            const result = await rmRequest<{ nextAnalysis: string }>(
+              actor,
+              "set-number",
+              {},
+              {
+                date: receivedDate,
+                number: number.trim(),
+                version: current.version,
+                reason,
+              },
+            );
+            saved(result.nextAnalysis);
+          } catch (error) {
+            setError(message(error));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label="Received date / numbering month">
+          <input
+            type="date"
+            required
+            value={receivedDate}
+            disabled={busy}
+            onChange={(event) => setReceivedDate(event.target.value)}
+          />
+        </Field>
+        <p className="rm-scope-note">
+          Current next number: {current?.nextAnalysis || "Loading…"}. Setting a
+          number does not create a delivery.
+        </p>
+        <Field
+          label="Next analysis number"
+          hint="Enter the complete number, for example R612050. The next successful save will use this number, then R612051, R612052 and so on."
+        >
+          <input
+            required
+            maxLength={100}
+            value={number}
+            disabled={!current || busy}
+            onChange={(event) => setNumber(event.target.value)}
+          />
+        </Field>
+        <Field label="Reason / register reference">
+          <textarea
+            required
+            minLength={5}
+            maxLength={2000}
+            value={reason}
+            disabled={busy}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </Field>
+        {error && (
+          <div className="callout danger" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="dialog-actions">
+          <Button disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" disabled={!current || busy}>
+            {busy ? "Setting…" : "Set"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 function RawMaterialRegister({
   actor,
   notify,
@@ -131,6 +264,8 @@ function RawMaterialRegister({
     [error, setError] = useState(""),
     [editor, setEditor] = useState<RmRecord | "new" | null>(null),
     [setup, setSetup] = useState(false),
+    [numberOpen, setNumberOpen] = useState(false),
+    [reviewRows, setReviewRows] = useState<RmRecord[] | null>(null),
     [masterEditor, setMasterEditor] = useState<{
       kind: "supplier" | "material";
       item?: RmSupplier | RmMaterial;
@@ -144,6 +279,24 @@ function RawMaterialRegister({
       date: rmToday(),
     });
   const refresh = () => setRevision((value) => value + 1);
+  useEffect(() => {
+    let active = true;
+    rmExportRows(actor, {})
+      .then((rows) => {
+        if (active)
+          setReviewRows(
+            rows
+              .filter((row) => rmReviewIssues(row).length)
+              .sort((a, b) => a.analysis_no.localeCompare(b.analysis_no)),
+          );
+      })
+      .catch((error) => {
+        if (active) setError(message(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [actor, revision]);
   useEffect(() => {
     const timer = setTimeout(() => {
       setFilters((old) => ({ ...old, search }));
@@ -232,6 +385,12 @@ function RawMaterialRegister({
           </p>
         </div>
         <div className="actions rm-actions">
+          {master.canSetNumber && (
+            <Button size="sm" onClick={() => setNumberOpen(true)}>
+              <Settings2 size={15} />
+              Set analysis number
+            </Button>
+          )}
           {actor.role === "Administrator" && (
             <Button size="sm" onClick={() => setSetup(true)}>
               <Settings2 size={15} />
@@ -278,17 +437,74 @@ function RawMaterialRegister({
         </div>
       )}
       <div className="rm-tabs" aria-label="Raw material register sections">
-        {["Register", "Material Master", "Supplier Master"].map((name) => (
-          <Button
-            key={name}
-            variant={tab === name ? "primary" : "secondary"}
-            onClick={() => setTab(name)}
-          >
-            {name}
-          </Button>
-        ))}
+        {["Register", "Needs review", "Material Master", "Supplier Master"].map(
+          (name) => (
+            <Button
+              key={name}
+              variant={tab === name ? "primary" : "secondary"}
+              onClick={() => setTab(name)}
+            >
+              {name}
+              {name === "Needs review" && reviewRows !== null
+                ? ` (${reviewRows.length})`
+                : ""}
+            </Button>
+          ),
+        )}
       </div>
-      {tab !== "Register" ? (
+      {tab === "Needs review" ? (
+        <section className="panel">
+          <div className="rm-master-heading">
+            <div>
+              <h2>Entries needing review</h2>
+              <p>
+                All accessible records. Verify the source documents, correct
+                only confirmed values and enter a reason. Resolved entries leave
+                this list automatically.
+              </p>
+            </div>
+            <Button onClick={refresh}>Refresh review list</Button>
+          </div>
+          {reviewRows === null ? (
+            <p role="status">Checking records…</p>
+          ) : reviewRows.length === 0 ? (
+            <p>No outstanding source issues.</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Analysis no.</th>
+                    <th>Date</th>
+                    <th>Material</th>
+                    <th>Check and correct</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reviewRows.map((row) => (
+                    <tr key={row.id}>
+                      <td>{row.analysis_no}</td>
+                      <td>{date(row.received_date)}</td>
+                      <td>{row.data.material.name}</td>
+                      <td>
+                        {rmReviewIssues(row).map((issue) => (
+                          <div key={issue}>{issue}</div>
+                        ))}
+                      </td>
+                      <td>
+                        <Button size="sm" onClick={() => setEditor(row)}>
+                          Review / correct
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : tab !== "Register" ? (
         <section className="panel">
           <div className="rm-master-heading">
             <h2>{tab}</h2>
@@ -575,6 +791,19 @@ function RawMaterialRegister({
             refresh();
             notify(
               "Verified numbering and plant mapping saved with audit history.",
+            );
+          }}
+        />
+      )}
+      {numberOpen && (
+        <SetAnalysisNumber
+          actor={actor}
+          close={() => setNumberOpen(false)}
+          saved={(number) => {
+            setNumberOpen(false);
+            refresh();
+            notify(
+              `Next analysis number set to ${number}. Subsequent saves continue automatically.`,
             );
           }}
         />

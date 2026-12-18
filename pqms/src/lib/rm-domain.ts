@@ -31,6 +31,7 @@ export interface RmMaterial {
 }
 export interface RmNumberConfig {
   mode?: "continuous" | "monthly";
+  monthly_starts?: Record<string, number>;
   prefix: string;
   suffix: string;
   width: number;
@@ -116,6 +117,7 @@ export interface RmStats {
   missingCoa: number;
 }
 export interface RmBootstrap {
+  canSetNumber?: boolean;
   suppliers: RmSupplier[];
   materials: RmMaterial[];
   mapping: RmMapping[];
@@ -274,6 +276,22 @@ export function rmNumberPrefix(prefix: string, date: string): string {
     .replaceAll("{YYYY}", date.slice(0, 4))
     .replaceAll("{Y}", date.slice(3, 4))
     .replaceAll("{MM}", date.slice(5, 7));
+}
+export function rmReviewIssues(record: RmRecord): string[] {
+  if (record.voided) return [];
+  const d = record.data,
+    issues: string[] = [];
+  if (d.quantity === null) issues.push("Quantity is blank.");
+  if (d.historical && d.qtyKg === null) issues.push("Recorded QTY/KG is blank.");
+  if (!d.deliveryOrder) issues.push("D/O number is blank.");
+  if (d.historical?.expiry && !d.expiry)
+    issues.push(`Invalid EXP: ${d.historical.expiry}`);
+  const pack = rmParseQuantity(d.quantityText || "");
+  if (pack && (d.qtyKg === null || Math.abs(pack.kg - d.qtyKg) > 0.001))
+    issues.push(
+      `Quantity ${d.quantityText} calculates ${pack.kg} kg; recorded QTY/KG is ${d.qtyKg ?? "blank"}. Verify both values.`,
+    );
+  return issues;
 }
 export function validateRmDraft(
   actor: Actor,

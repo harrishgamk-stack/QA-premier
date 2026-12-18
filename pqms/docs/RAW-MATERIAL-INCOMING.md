@@ -14,6 +14,16 @@ Pack expressions such as `25 X 20KG`, `20,000KG` and `50GM` are calculated by th
 
 The owner explicitly approved all 53 source suppliers for new deliveries; this authorization is audited separately from the historical COA values. Farez has the QA Inspector role, Plant A/C grants and no User Access delegation. Account credentials are not stored in this repository.
 
+## Review list and delegated number setting
+
+**Needs review** lists all accessible entries with missing quantity/D/O, invalid source expiry awaiting correction, or a disagreement between the current pack expression and recorded kg. **Review / correct** opens the existing version-checked editor. Verify the source documents, enter confirmed values and a correction reason, then save. Resolved records leave the list automatically; source provenance and previous values remain in the audit. Voided entries are excluded. The list initially contains 16 November entries and is computed from current data, not a hardcoded source list.
+
+**Set analysis number** is available to Administrators and explicitly delegated active QA accounts. The owner authorized Farez; his protected `user_permissions` grant is `rm-set-number=true`. This does not confer master management, system configuration or User Access privileges. The grant is provisioned separately and audited in User Access history; it is never inferred from user-editable Auth metadata.
+
+Choose the received date/month, enter the complete next number, provide a reference/reason and click **Set**. For example, R612050 makes the next successful December save use R612050, then R612051. Other months retain their own counters. Setting consumes no number and never renumbers prior entries. PostgreSQL rechecks delegation, active QA role, record-operation restrictions, configuration version, format and the permanent ledger under the same configuration lock used by delivery saves. Used/voided numbers and any number below the highest reservation are rejected. The monthly override is an allocation floor; permanent reservations still determine the next number after each save. The mutation is audited.
+
+Migration `20261218075807_rm_review_and_number_setting.sql` adds monthly override data and the protected setting RPCs without changing company delivery values. Validation covers denied/revoked delegation, stale and null versions, malformed or reserved numbers, setting without consuming a number, subsequent sequential saves, month isolation and removal of resolved review flags.
+
 ## Operator workflow
 
 Open **Incoming materials → Raw material incoming register**. The adjacent **Inspection receipts** view retains the previous receiving and inspection list. Existing raw/packaging inspections, laboratory work, approvals, Finished Goods, COA certificates and user access remain available.

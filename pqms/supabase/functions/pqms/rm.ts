@@ -38,6 +38,12 @@ export async function handleRawMaterials(
   if (req.method === "GET") {
     const query = new URL(req.url).searchParams;
     if (action === "bootstrap") return respond(await rpc("rm_bootstrap"));
+    if (action === "number-state")
+      return respond(
+        await rpc("rm_number_state", {
+          p_date: rmDate(query.get("date"), "Received date"),
+        }),
+      );
     if (action === "list") {
       const from = query.get("from") || "",
         to = query.get("to") || "";
@@ -93,6 +99,15 @@ export async function handleRawMaterials(
   if (raw.length > 2_000_000)
     return respond({ error: "Submit smaller import batches." }, 413);
   const body = JSON.parse(raw);
+  if (action === "set-number")
+    return respond(
+      await rpc("rm_set_next_number", {
+        p_date: rmDate(body.date, "Received date"),
+        p_number: rmText(body.number, "Next analysis number", 100),
+        p_version: body.version,
+        p_reason: rmText(body.reason, "Reason", 2000),
+      }),
+    );
   if (action === "configure") {
     if (actor.role !== "Administrator")
       return respond({ error: "Administrator setup access is required." }, 403);
