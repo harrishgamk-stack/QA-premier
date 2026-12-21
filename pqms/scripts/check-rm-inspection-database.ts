@@ -244,6 +244,49 @@ export async function checkRmInspectionDatabase(db: PGlite) {
     [record],
   );
   assert.equal(audit.rows[0].n, 4);
+  const directTemplate = crypto.randomUUID(),
+    directRecord = crypto.randomUUID();
+  await db.query(
+    "insert into rm_specifications(id,template_id,status,data)values($1,'synthetic-report-template','Template',$2)",
+    [directTemplate, JSON.stringify(specData)],
+  );
+  await db.query(
+    "insert into rm_records(id,analysis_no,received_date,material_id,supplier_id,business_plant,plant_id,data,created_by)values($1,'SYN-DIRECT-002','2026-12-21',$2,$3,'A','A',$4,$5)",
+    [
+      directRecord,
+      material,
+      supplier,
+      JSON.stringify({
+        ...draft,
+        deliveryOrder: "SYN-DIRECT-DO",
+        lotNumber: "SYN-DIRECT-LOT",
+      }),
+      farez,
+    ],
+  );
+  const direct = await rpc("rm_save_report", farez, {
+    ...change,
+    recordId: directRecord,
+    specificationId: directTemplate,
+    operation: "save",
+  });
+  assert.equal(direct.status, "Draft");
+  assert.equal(direct.specification.status, "Template");
+  assert.equal(direct.specification.approved_by, null);
+  const directRelease = await rpc("rm_save_report", farez, {
+    ...change,
+    recordId: directRecord,
+    specificationId: directTemplate,
+    version: 1,
+  });
+  assert.equal(directRelease.status, "Approved");
+  assert.equal(directRelease.released_by, "Synthetic incoming");
+  const remembered = await rpc("rm_read_report", farez, record);
+  assert.equal(remembered.suggestedSpecificationId, directTemplate);
+  await assert.rejects(
+    () => rpc("rm_read_report", other, directRecord),
+    /outside your access/,
+  );
   await db.exec("reset role");
   await db.exec("set role authenticated");
   await assert.rejects(
@@ -256,6 +299,6 @@ export async function checkRmInspectionDatabase(db: PGlite) {
   );
   await db.exec("reset role");
   console.log(
-    "PASS: G33-05 release enforces approved mapping, plant/delegated access, complete conformity, COA verification, stale versions, immutable receipt snapshots, audited corrections and original specification limits.",
+    "PASS: supplied G33-05 templates save, download and release without manager approval; repeated materials reuse the selected template, while plant/release permissions, conformity, COA, stale edits and original snapshots remain enforced.",
   );
 }

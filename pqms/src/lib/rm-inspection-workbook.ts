@@ -11,19 +11,26 @@ export async function createRmInspectionWorkbook(
   const spec = report.specification.data,
     d = report.receipt.data;
   const write = (row: number, col: number, value: string | number | null) => {
-    sheet.getCell(row, col).value = value;
+    const cell = sheet.getCell(row, col);
+    if (cell.value == null && (value == null || value === "")) return;
+    if (cell.value != null && String(value ?? "").trim() === cell.text.trim())
+      return;
+    cell.value = value;
   };
-  sheet.getCell("B7").value = spec.materialName;
-  sheet.getCell("B8").value = spec.supplierName;
-  sheet.getCell("B9").value = spec.manufacturer;
-  sheet.getCell("B10").value = spec.itemCode;
-  sheet.getCell("E10").value = spec.category;
-  sheet.getCell("F7").value = `Revision No : ${report.specification.revision}`;
+  write(7, 2, spec.materialName);
+  write(8, 2, spec.supplierName);
+  write(9, 2, spec.manufacturer);
+  if (String(sheet.getCell("B10").value ?? "").trim() !== spec.itemCode.trim())
+    write(10, 2, spec.itemCode);
+  write(10, 5, spec.category);
+  if (report.specification.status !== "Template")
+    sheet.getCell("F7").value =
+      `Revision No : ${report.specification.revision}`;
   let precautionsRow = 11;
   for (const r of [11, 12, 13])
     if (sheet.getCell(r, 2).value != null && sheet.getCell(r, 2).text.trim())
       precautionsRow = r;
-  sheet.getCell(precautionsRow, 2).value = spec.precautions;
+  write(precautionsRow, 2, spec.precautions);
   const date = (s: string) =>
     !s
       ? ""

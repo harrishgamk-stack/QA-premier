@@ -398,7 +398,7 @@ function RawMaterialRegister({
           </p>
         </div>
         <div className="actions rm-actions">
-          <Button size="sm" onClick={()=>setSpecificationsOpen(true)}>Inspection specifications</Button>
+          <Button size="sm" onClick={()=>setSpecificationsOpen(true)}>Report templates</Button>
           {master.canSetNumber && (
             <Button size="sm" onClick={() => setNumberOpen(true)}>
               <Settings2 size={15} />

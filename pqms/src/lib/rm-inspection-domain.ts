@@ -31,7 +31,7 @@ export interface RmSpecification {
   material_id: string | null;
   supplier_id: string | null;
   revision: number;
-  status: "Draft" | "Approved" | "Superseded";
+  status: "Draft" | "Approved" | "Superseded" | "Template";
   version: number;
   data: RmSpecificationData;
   approved_by: string | null;
@@ -113,8 +113,8 @@ export function rmReportIssues(
   data: RmReportData,
 ): string[] {
   const issues: string[] = [];
-  if (spec.status !== "Approved")
-    issues.push("An approved specification is required.");
+  if (!["Approved", "Template"].includes(spec.status))
+    issues.push("Select a material report template.");
   if (!data.samplingSize.trim()) issues.push("Enter the sampling size.");
   if (
     spec.data.parameters.some((p) => /COA/i.test(p.method)) &&
@@ -133,4 +133,37 @@ export function rmReportIssues(
       );
   }
   return issues;
+}
+
+export function rmReportTemplates(specs: RmSpecification[], receipt: RmRecord) {
+  return specs.filter(
+    (s) =>
+      s.status === "Template" ||
+      (s.status === "Approved" &&
+        s.material_id === receipt.material_id &&
+        s.supplier_id === receipt.supplier_id),
+  );
+}
+export function rmSuggestedTemplate(
+  specs: RmSpecification[],
+  receipt: RmRecord,
+  preferred?: string,
+) {
+  const eligible = rmReportTemplates(specs, receipt);
+  if (preferred && eligible.some((s) => s.id === preferred)) return preferred;
+  const mapped = eligible.find(
+    (s) =>
+      s.material_id === receipt.material_id &&
+      s.supplier_id === receipt.supplier_id,
+  );
+  if (mapped) return mapped.id;
+  const normalize = (text: string) =>
+    text.trim().replace(/\s+/g, " ").toLowerCase();
+  const matches = eligible.filter(
+    (s) =>
+      normalize(s.data.materialName) ===
+        normalize(receipt.data.material.name) &&
+      normalize(s.data.supplierName) === normalize(receipt.data.supplier.name),
+  );
+  return matches.length === 1 ? matches[0].id : "";
 }

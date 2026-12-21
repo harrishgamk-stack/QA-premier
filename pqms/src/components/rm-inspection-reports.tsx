@@ -13,6 +13,8 @@ import {
   rmAllConform,
   rmReportIssues,
   rmResultOutside,
+  rmReportTemplates,
+  rmSuggestedTemplate,
   type RmSpecification,
   type RmReportData,
   type RmInspectionReport,
@@ -29,6 +31,7 @@ type History = {
   created_at: string;
 };
 type ReportResponse = {
+  suggestedSpecificationId?: string;
   report: RmInspectionReport | null;
   record: RmRecord;
   canRelease: boolean;
@@ -74,13 +77,11 @@ export function RmInspectionReportDialog({
         setSpecs(s.specifications);
         setSpecId(
           r.report?.specification_id ||
-            s.specifications.find(
-              (x) =>
-                x.status === "Approved" &&
-                x.material_id === r.record.material_id &&
-                x.supplier_id === r.record.supplier_id,
-            )?.id ||
-            "",
+            rmSuggestedTemplate(
+              s.specifications,
+              r.record,
+              r.suggestedSpecificationId,
+            ),
         );
       })
       .catch((e) => {
@@ -104,7 +105,7 @@ export function RmInspectionReportDialog({
       !receipt.lot_id,
     issues = spec
       ? rmReportIssues(spec, data)
-      : ["An approved specification is required."];
+      : ["Select a material report template."];
   async function save(operation: string) {
     setBusy(true);
     setError("");
@@ -162,7 +163,7 @@ export function RmInspectionReportDialog({
       );
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${receipt.analysis_no.replace(/[^a-z0-9_-]/gi, "_")}-G33-05.xlsx`;
+      a.download = `${receipt.analysis_no.replace(/[^a-z0-9_-]/gi, "_")} - RAW MATERIAL SPECIFICATION & INCOMING INSPECTION REPORT.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
@@ -271,34 +272,29 @@ export function RmInspectionReportDialog({
           ) : (
             <>
               {!report && (
-                <Field label="Approved material specification">
+                <Field label="Raw material report template">
                   <Select
                     value={specId}
                     disabled={!editable}
                     onChange={(e) => setSpecId(e.target.value)}
                   >
-                    <option value="">Select specification</option>
-                    {specs
-                      .filter(
-                        (s) =>
-                          s.status === "Approved" &&
-                          s.material_id === receipt.material_id &&
-                          s.supplier_id === receipt.supplier_id,
-                      )
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.data.materialName} · revision {s.revision}
-                        </option>
-                      ))}
+                    <option value="">
+                      Choose the matching material from the uploaded workbook
+                    </option>
+                    {rmReportTemplates(specs, receipt).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.data.materialName} · {s.data.itemCode} ·{" "}
+                        {s.data.sourceSheet}
+                      </option>
+                    ))}
                   </Select>
                 </Field>
               )}
               {!spec && (
                 <div className="callout">
-                  No approved specification is selected. A QA Manager or
-                  Administrator can review the imported workbook under{" "}
-                  <b>Inspection specifications</b>, link the correct material
-                  and supplier, and approve it.
+                  Select the matching material template above. You can save and
+                  download the report directly; QA Manager or Administrator
+                  approval is not required.
                 </div>
               )}
               {spec && (
@@ -570,7 +566,7 @@ export function RmInspectionReportDialog({
                     </Button>
                     {report && (
                       <Button disabled={busy} onClick={download}>
-                        Download saved Excel
+                        Download inspection report (.xlsx)
                       </Button>
                     )}
                     {editable && (
@@ -712,8 +708,8 @@ export function RmSpecificationsDialog({
     <Modal
       open
       wide
-      title="Inspection specifications"
-      description="Review the imported G33-05 forms and link each to its material and supplier before approval."
+      title="Raw material report templates"
+      description="Original G33-05 forms from the uploaded workbook. Select a template within a delivery's inspection report to use it directly."
       onOpenChange={(v) => {
         if (!v && !busy) close();
       }}
@@ -724,10 +720,10 @@ export function RmSpecificationsDialog({
             <input value={search} onChange={(e) => setSearch(e.target.value)} />
           </Field>
           <div className="callout">
-            Imported forms start as drafts. Duplicate item codes and missing
-            acceptance criteria are flagged for review. Older forms 03 and 04
-            are retained in the original workbook and are not active inspection
-            templates.
+            The uploaded G33-05 templates are ready to use without QA Manager or
+            Administrator approval. Choose by material name and source sheet
+            where item codes repeat. Older forms 03 and 04 remain in the source
+            workbook.
           </div>
           <div className="table-scroll">
             <table className="data-table">
@@ -774,7 +770,7 @@ export function RmSpecificationsDialog({
                             setNotice("");
                           }}
                         >
-                          Review specification
+                          View template
                         </Button>
                       </td>
                     </tr>
@@ -786,64 +782,69 @@ export function RmSpecificationsDialog({
       ) : (
         <>
           <Button disabled={busy} onClick={() => setSelected(null)}>
-            Back to specifications
+            Back to templates
           </Button>
           <h3>
             {selected.data.materialName} · revision {selected.revision}
           </h3>
-          {selected.data.reviewNotes.map((note, i) => (
-            <div key={i} className="callout">
-              {note}
-            </div>
-          ))}
+          {selected.status !== "Template" &&
+            selected.data.reviewNotes.map((note, i) => (
+              <div key={i} className="callout">
+                {note}
+              </div>
+            ))}
           <div className="form-grid">
-            <Field label="Link to incoming material">
-              <Select
-                disabled={!editable}
-                value={selected.material_id || ""}
-                onChange={(e) =>
-                  setSelected({
-                    ...selected,
-                    material_id: e.target.value,
-                    supplier_id: null,
-                  })
-                }
-              >
-                <option value="">Select material</option>
-                {master.materials
-                  .filter((m) => m.active)
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.code} · {m.name}
-                    </option>
-                  ))}
-              </Select>
-            </Field>
-            <Field label="Link to approved supplier">
-              <Select
-                disabled={!editable}
-                value={selected.supplier_id || ""}
-                onChange={(e) =>
-                  setSelected({ ...selected, supplier_id: e.target.value })
-                }
-              >
-                <option value="">Select supplier</option>
-                {master.suppliers
-                  .filter(
-                    (s) =>
-                      s.active &&
-                      s.approval === "Approved" &&
-                      master.materials
-                        .find((m) => m.id === selected.material_id)
-                        ?.suppliers.includes(s.id),
-                  )
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-              </Select>
-            </Field>
+            {selected.status !== "Template" && (
+              <>
+                <Field label="Link to incoming material">
+                  <Select
+                    disabled={!editable}
+                    value={selected.material_id || ""}
+                    onChange={(e) =>
+                      setSelected({
+                        ...selected,
+                        material_id: e.target.value,
+                        supplier_id: null,
+                      })
+                    }
+                  >
+                    <option value="">Select material</option>
+                    {master.materials
+                      .filter((m) => m.active)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.code} · {m.name}
+                        </option>
+                      ))}
+                  </Select>
+                </Field>
+                <Field label="Link to approved supplier">
+                  <Select
+                    disabled={!editable}
+                    value={selected.supplier_id || ""}
+                    onChange={(e) =>
+                      setSelected({ ...selected, supplier_id: e.target.value })
+                    }
+                  >
+                    <option value="">Select supplier</option>
+                    {master.suppliers
+                      .filter(
+                        (s) =>
+                          s.active &&
+                          s.approval === "Approved" &&
+                          master.materials
+                            .find((m) => m.id === selected.material_id)
+                            ?.suppliers.includes(s.id),
+                      )
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </Select>
+                </Field>
+              </>
+            )}
             {(
               [
                 "materialName",
@@ -964,10 +965,10 @@ export function RmSpecificationsDialog({
           </div>
           <p className="muted">
             Confirm numeric limits against the specification text. Blank limits
-            mean conformity is judged manually. Approval confirms the selected
-            material/supplier mapping and all acceptance criteria.
+            mean conformity is judged manually. These original workbook
+            templates can be used directly from a delivery's inspection report.
           </p>
-          {rmCanManage(actor) && (
+          {rmCanManage(actor) && selected.status !== "Template" && (
             <>
               <Field label="Review / approval reference or revision reason">
                 <input

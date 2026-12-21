@@ -123,7 +123,7 @@ for (const row of rows) {
     );
   if (row.data.parameters.some((p) => !p.specification))
     row.data.reviewNotes.push(
-      "Some specifications are blank in the source. Confirm the acceptance criteria before approval.",
+      "Some specifications are blank in the source. Use the stated reference when checking conformity.",
     );
 }
 await mkdir("tmp/rm-inspection", { recursive: true });
@@ -132,7 +132,7 @@ const quote = (x) => `'${JSON.stringify(x).replaceAll("'", "''")}'::jsonb`;
 const sql = rows
   .map(
     (row) =>
-      `insert into public.rm_form_templates(id,data) values('${row.templateId}',${quote(row.template)}) on conflict do nothing;\ninsert into public.rm_specifications(id,template_id,data) select '${row.id}','${row.templateId}',${quote(row.data)} where not exists(select 1 from public.rm_specifications where template_id='${row.templateId}');`,
+      `insert into public.rm_form_templates(id,data) values('${row.templateId}',${quote(row.template)}) on conflict do nothing;\ninsert into public.rm_specifications(id,template_id,status,data) select '${row.id}','${row.templateId}','Template',${quote(row.data)} where not exists(select 1 from public.rm_specifications where template_id='${row.templateId}');`,
   )
   .join("\n");
 await writeFile("tmp/rm-inspection/import.sql", `begin;\n${sql}\ncommit;`);
@@ -141,7 +141,7 @@ for (let offset = 0; offset < rows.length; offset += 8) {
   const statements = part
     .map(
       (row) =>
-        `insert into public.rm_form_templates(id,data) values('${row.templateId}',${quote(row.template)}) on conflict do nothing;\ninsert into public.rm_specifications(id,template_id,data) select '${row.id}','${row.templateId}',${quote(row.data)} where not exists(select 1 from public.rm_specifications where template_id='${row.templateId}');`,
+        `insert into public.rm_form_templates(id,data) values('${row.templateId}',${quote(row.template)}) on conflict do nothing;\ninsert into public.rm_specifications(id,template_id,status,data) select '${row.id}','${row.templateId}','Template',${quote(row.data)} where not exists(select 1 from public.rm_specifications where template_id='${row.templateId}');`,
     )
     .join("\n");
   await writeFile(

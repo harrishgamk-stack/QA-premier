@@ -1,8 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { RmRecord } from "../src/lib/rm-domain";
 import {
   rmAllConform,
   rmReportIssues,
+  rmReportTemplates,
+  rmSuggestedTemplate,
   type RmParameter,
   type RmReportData,
   type RmSpecification,
@@ -87,6 +90,45 @@ test("Missing sampling, unverified COA and unapproved specification block releas
         p3: { actual: "", conformity: "Conform" },
       },
     }).length,
+    0,
+  );
+});
+
+test("Supplied templates need no manager approval; repeated materials remember the selected sheet", () => {
+  const receipt = {
+    material_id: "m",
+    supplier_id: "s",
+    data: {
+      material: { name: "Sodium Bicarbonate" },
+      supplier: { name: "Chung Chemicals" },
+    },
+  } as RmRecord;
+  const template = {
+    ...spec,
+    id: "source-1",
+    status: "Template",
+    material_id: null,
+    supplier_id: null,
+    data: {
+      ...spec.data,
+      materialName: "Sodium Bicarbonate",
+      supplierName: "Chung Chemicals",
+    },
+  } as RmSpecification;
+  assert.equal(rmReportTemplates([template], receipt).length, 1);
+  assert.equal(rmSuggestedTemplate([template], receipt), "source-1");
+  assert.equal(
+    rmReportIssues(template, rmAllConform(parameters, data)).length,
+    0,
+  );
+  const duplicate = { ...template, id: "source-2" };
+  assert.equal(rmSuggestedTemplate([template, duplicate], receipt), "");
+  assert.equal(
+    rmSuggestedTemplate([template, duplicate], receipt, "source-2"),
+    "source-2",
+  );
+  assert.equal(
+    rmReportTemplates([{ ...template, status: "Draft" }], receipt).length,
     0,
   );
 });
