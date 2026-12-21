@@ -65,6 +65,8 @@ export interface RmDraft {
   reason: string;
 }
 export interface RmRecord {
+  report_id?: string | null;
+  report_status?: string | null;
   id: string;
   analysis_no: string;
   received_date: string;

@@ -44,6 +44,7 @@ import {
   type RmMasterImport,
 } from "@/lib/rm-workbook";
 import { Badge, Button, Empty, Field, Modal, Select, Stat } from "./ui";
+import { RmInspectionReportDialog, RmSpecificationsDialog } from './rm-inspection-reports';
 type Notify = (text: string, error?: boolean) => void;
 const message = (error: unknown) =>
   error instanceof Error
@@ -271,6 +272,8 @@ function RawMaterialRegister({
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [editor, setEditor] = useState<RmRecord | "new" | null>(null),
+    [reportRecord,setReportRecord] = useState<RmRecord|null>(null),
+    [specificationsOpen,setSpecificationsOpen] = useState(false),
     [setup, setSetup] = useState(false),
     [numberOpen, setNumberOpen] = useState(false),
     [approvalTarget, setApprovalTarget] = useState<RmSupplier | null>(null),
@@ -395,6 +398,7 @@ function RawMaterialRegister({
           </p>
         </div>
         <div className="actions rm-actions">
+          <Button size="sm" onClick={()=>setSpecificationsOpen(true)}>Inspection specifications</Button>
           {master.canSetNumber && (
             <Button size="sm" onClick={() => setNumberOpen(true)}>
               <Settings2 size={15} />
@@ -739,6 +743,7 @@ function RawMaterialRegister({
                           <Button size="sm" onClick={() => setEditor(row)}>
                             Details / correct
                           </Button>
+                          {!row.voided&&!row.lot_id&&<Button size="sm" onClick={()=>setReportRecord(row)}>Inspection report</Button>}
                         </td>
                       </tr>
                     ))}
@@ -776,6 +781,7 @@ function RawMaterialRegister({
         <RecordEditor
           actor={actor}
           initial={editor === "new" ? undefined : editor}
+          openReport={(row)=>{setEditor(null);setReportRecord(row);}}
           master={master}
           close={() => setEditor(null)}
           notify={notify}
@@ -790,6 +796,8 @@ function RawMaterialRegister({
           openInspection={openInspection}
         />
       )}
+      {reportRecord&&<RmInspectionReportDialog actor={actor} record={reportRecord} close={()=>setReportRecord(null)} saved={()=>{setSelected(new Map());refresh();}}/>}
+      {specificationsOpen&&<RmSpecificationsDialog actor={actor} master={master} close={()=>setSpecificationsOpen(false)}/>}
       {approvalTarget && (
         <SupplierApproval
           actor={actor}
@@ -1258,6 +1266,7 @@ function RecordEditor({
   addedNext,
   notify,
   openInspection,
+  openReport,
 }: {
   actor: Actor;
   initial?: RmRecord;
@@ -1267,6 +1276,7 @@ function RecordEditor({
   addedNext: () => void;
   notify: Notify;
   openInspection: (id: string) => Promise<void>;
+  openReport: (record: RmRecord) => void;
 }) {
   const [record, setRecord] = useState(initial),
     [draft, setDraft] = useState<RmDraft>(
@@ -1324,7 +1334,7 @@ function RecordEditor({
           }
         : currentMaterial,
     readOnly = !rmCanWrite(actor) || !!record?.voided,
-    linked = !!record?.lot_id;
+    linked = !!record?.lot_id || !!record?.report_id;
   const productLocked = readOnly || linked;
   const effectivePlant = (mapping: {
     code: string;
@@ -1740,7 +1750,8 @@ function RecordEditor({
       </form>
       {record && (
         <div className="rm-record-actions">
-          {linked ? (
+          {!record.voided&&!record.lot_id&&<Button onClick={()=>openReport(record)}>Open G33-05 inspection report</Button>}
+          {record.report_id ? <span>This delivery has a G33-05 inspection report. Open Inspection report from the register to complete it or make a correction.</span> : linked ? (
             actor.role === "Incoming Materials" ? (
               <span>
                 Incoming QA inspection created. The QA team handles testing and

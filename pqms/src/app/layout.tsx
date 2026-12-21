@@ -5,6 +5,7 @@ import "./finished-goods.css";
 import "./user-access.css";
 import "./certificates.css";
 import "./raw-material-register.css";
+import "./rm-inspection.css";
 export const metadata: Metadata = {
   title: "PQMS · Premier Centre Group",
   description:

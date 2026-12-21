@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execute } from "../src/lib/engine";
 import { emptyState, Actor } from "../src/lib/model";
 import { checkRawMaterialDatabase } from "./check-raw-material-database";
+import { checkRmInspectionDatabase } from './check-rm-inspection-database';
 async function main() {
   const db = new PGlite();
   await db.exec(`create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;
@@ -347,6 +348,7 @@ grant usage on schema public,auth,storage to authenticated,anon,service_role;gra
   const coaGrant=await db.query<{allowed:boolean}>("select private.can_use_coa($1) as allowed",[kjId]);assert.equal(coaGrant.rows[0].allowed,true);
   console.log("PASS: COA enforces private access, normalized product reuse, saved details and parameter snapshots, fresh batch results, audited edits, stale-write rejection and delegated module access.");
   await checkRawMaterialDatabase(db);
+  await checkRmInspectionDatabase(db);
   await db.close();
 }
 main().catch((e) => {
