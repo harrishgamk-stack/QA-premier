@@ -1,6 +1,7 @@
 export type Plant = "Plant A" | "Plant C";
 export type Category = "RM" | "PM";
 export type Role =
+  | "Incoming Materials"
   | "QA Manager"
   | "QA Inspector"
   | "Laboratory"
@@ -249,6 +250,7 @@ export const roles: Role[] = [
   "Warehouse",
   "Plant Manager",
   "Administrator",
+  "Incoming Materials",
 ];
 export const statuses: Status[] = [
   "Document verification",
@@ -296,6 +298,7 @@ export const demoActors: Actor[] = roles.map((role, i) => ({
     "Warehouse Officer (demo)",
     "Plant Manager (demo)",
     "System Administrator (demo)",
+    "Incoming Materials (demo)",
   ][i],
   role,
   plants: ["Plant A", "Plant C"],

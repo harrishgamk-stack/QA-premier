@@ -153,6 +153,7 @@ export async function rmRequest<T>(
       ...state,
       canSetNumber: actor.role === "Administrator",
       canAddMasters: rmCanManage(actor),
+      canApproveSuppliers: rmCanManage(actor),
     };
   else if (action === "number-state") result = numberState(parameters.date);
   else if (action === "set-number") {
@@ -335,6 +336,12 @@ export async function rmRequest<T>(
     );
     result = state.numbering;
     persist();
+  } else if (action === "approve-supplier") {
+    if(!rmCanManage(actor))throw new Error("Supplier approval access is required.");
+    const supplier=state.suppliers.find(item=>item.id===data.id);
+    if(!supplier || supplier.version!==data.version || !supplier.active || supplier.approval!=="Pending" || data.reason?.trim().length<5)throw new Error("Review the pending supplier, version and approval reason.");
+    const before=structuredClone(supplier);supplier.approval="Approved";supplier.version++;
+    audit("supplier",supplier.id,"Supplier approved",data.reason,before,supplier);persist();result=supplier;
   } else if (action === "master") {
     if (!rmCanManage(actor))
       throw new Error("QA administrator access is required.");

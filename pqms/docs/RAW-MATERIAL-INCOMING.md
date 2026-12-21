@@ -1,5 +1,15 @@
 # Raw Material Incoming Register
 
+## Incoming-only scope and supplier approval (21 December 2026)
+
+Farez now has the dedicated **Incoming Materials** role, Plant A/C access and the explicit `rm-add-masters`, `rm-set-number` and `rm-approve-suppliers` grants. This replaces his earlier QA Inspector assignment. His workspace opens directly to Incoming materials and contains the register, review/corrections, masters, exports and delegated numbering controls. Other module navigation and API routes are blocked, including direct requests with stale optional FG/COA/User Access grants. General quality state and legacy private evidence are withheld. Self-service password changes remain available.
+
+An authorized operator can explicitly select **Approved** while adding a new supplier, or use **Approve supplier** on an active Pending supplier with an approval reference/reason. Approval is version checked and records the authenticated operator, old/new status and reference. It does not approve an incoming material's COA, inspection or release. Rejected/inactive suppliers cannot be overridden through this approval action. Creation permission alone does not confer approval; the separate approval grant is required.
+
+**Material Master → Link supplier** lets delegated incoming staff add an approved active supplier as an alternative to an existing active material, with a reason and current version. It preserves the default supplier and earlier intake snapshots. A newly approved supplier can then be selected for a delivery immediately. Existing master details remain editable only by QA Managers/Administrators.
+
+The scope and approval migration is `20261221003547_incoming_materials_scope_and_supplier_approval.sql`. Supplier approval/linking and role boundaries are checked in PostgreSQL, the verified Edge gateway and shared domain logic. New incoming inspection handoffs create pending tasks for the QA team without exposing laboratory or release modules to the incoming-only operator.
+
 Implementation branch: `codex/raw-material-register`. Production deployment and account creation were explicitly authorized by the owner after the initial local implementation. The owner also confirmed separate monthly numbering and approval of the suppliers in the November source workbook.
 
 ## November source and monthly numbering

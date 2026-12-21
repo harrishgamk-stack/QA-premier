@@ -11,7 +11,7 @@ export const coaBatchFields = [{ key: "manufacturingDate", label: "Manufacturing
 export const blankCoaDetails = (): CoaProductDetails => ({ skuNumber: "", packSize: "", shelfLife: "", market: "" });
 export const blankCoaBatch = (): CoaBatchDetails => ({ manufacturingDate: "", expiryDate: "", batchNo: "", lotNo: "", line: "", shift: "", dateIssued: "", status: "" });
 export function coaDescriptionKey(value: string) { return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLocaleUpperCase("en"); }
-export function canUseCoa(actor: Actor) { return actor.role === "Administrator" || actor.role === "Certificate of Analysis" || actor.certificateOfAnalysis === true; }
+export function canUseCoa(actor: Actor) { return actor.role !== "Incoming Materials" && (actor.role === "Administrator" || actor.role === "Certificate of Analysis" || actor.certificateOfAnalysis === true); }
 export function newCoaDraft(product?: CoaProduct): CoaDraft {
   return { expectedVersion: 0, productId: product?.id, productVersion: product?.version, description: product?.description || "", productDetails: product ? structuredClone(product.details) : blankCoaDetails(), batchDetails: blankCoaBatch(), parameters: product ? product.parameters.map(parameter => ({ ...parameter, result: "" })) : [{ name: "", specification: "", result: "" }], updateProductDefaults: !product, reason: "" };
 }

@@ -79,6 +79,14 @@ export function IncomingHub({
   children: ReactNode;
 }) {
   const [view, setView] = useState("register");
+  if (actor.role === "Incoming Materials")
+    return (
+      <RawMaterialRegister
+        actor={actor}
+        notify={notify}
+        openInspection={openInspection}
+      />
+    );
   return (
     <>
       <div className="rm-tabs" aria-label="Incoming QA views">
@@ -265,6 +273,8 @@ function RawMaterialRegister({
     [editor, setEditor] = useState<RmRecord | "new" | null>(null),
     [setup, setSetup] = useState(false),
     [numberOpen, setNumberOpen] = useState(false),
+    [approvalTarget, setApprovalTarget] = useState<RmSupplier | null>(null),
+    [linkTarget, setLinkTarget] = useState<RmMaterial | null>(null),
     [reviewRows, setReviewRows] = useState<RmRecord[] | null>(null),
     [masterEditor, setMasterEditor] = useState<{
       kind: "supplier" | "material";
@@ -534,6 +544,16 @@ function RawMaterialRegister({
             master={master}
             kind={tab === "Material Master" ? "material" : "supplier"}
             canManage={rmCanManage(actor)}
+            approve={
+              master.canApproveSuppliers
+                ? (item) => setApprovalTarget(item)
+                : undefined
+            }
+            linkSupplier={
+              master.canAddMasters && !rmCanManage(actor)
+                ? (item) => setLinkTarget(item)
+                : undefined
+            }
             edit={(kind, item) => setMasterEditor({ kind, item })}
           />
         </section>
@@ -770,6 +790,33 @@ function RawMaterialRegister({
           openInspection={openInspection}
         />
       )}
+      {approvalTarget && (
+        <SupplierApproval
+          actor={actor}
+          supplier={approvalTarget}
+          close={() => setApprovalTarget(null)}
+          saved={() => {
+            setApprovalTarget(null);
+            refresh();
+            notify("Supplier approved and available for incoming deliveries.");
+          }}
+        />
+      )}
+      {linkTarget && (
+        <LinkMaterialSupplier
+          actor={actor}
+          material={linkTarget}
+          master={master}
+          close={() => setLinkTarget(null)}
+          saved={() => {
+            setLinkTarget(null);
+            refresh();
+            notify(
+              "Supplier linked to this material and available for selection.",
+            );
+          }}
+        />
+      )}
       {masterEditor && (
         <MasterEditor
           actor={actor}
@@ -909,16 +956,191 @@ function download(bytes: Uint8Array, name: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+function SupplierApproval({
+  actor,
+  supplier,
+  close,
+  saved,
+}: {
+  actor: Actor;
+  supplier: RmSupplier;
+  close: () => void;
+  saved: () => void;
+}) {
+  const [reason, setReason] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <Modal
+      open
+      title={`Approve supplier: ${supplier.name}`}
+      description="Confirm this supplier is approved for incoming deliveries. Your name, reason and the previous status will be recorded."
+      onOpenChange={(open) => {
+        if (!open && !busy) close();
+      }}
+    >
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (busy) return;
+          setBusy(true);
+          setError("");
+          try {
+            await rmRequest(
+              actor,
+              "approve-supplier",
+              {},
+              { id: supplier.id, version: supplier.version, reason },
+            );
+            saved();
+          } catch (error) {
+            setError(message(error));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label="Approval reference / reason">
+          <textarea
+            required
+            minLength={5}
+            maxLength={2000}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            disabled={busy}
+          />
+        </Field>
+        {error && (
+          <div className="callout danger" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="modal-actions">
+          <Button type="button" onClick={close} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={busy}>
+            {busy ? "Approving…" : "Approve supplier"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+function LinkMaterialSupplier({
+  actor,
+  material,
+  master,
+  close,
+  saved,
+}: {
+  actor: Actor;
+  material: RmMaterial;
+  master: RmBootstrap;
+  close: () => void;
+  saved: () => void;
+}) {
+  const [supplierId, setSupplierId] = useState(""),
+    [reason, setReason] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const choices = master.suppliers.filter(
+    (s) =>
+      s.active &&
+      s.approval === "Approved" &&
+      !material.suppliers.includes(s.id),
+  );
+  return (
+    <Modal
+      open
+      title={`Link supplier: ${material.name}`}
+      description="Add an approved alternative supplier for this material. The default supplier stays the same."
+      onOpenChange={(open) => {
+        if (!open && !busy) close();
+      }}
+    >
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (busy) return;
+          setBusy(true);
+          setError("");
+          try {
+            await rmRequest(
+              actor,
+              "link-supplier",
+              {},
+              {
+                materialId: material.id,
+                supplierId,
+                version: material.version,
+                reason,
+              },
+            );
+            saved();
+          } catch (error) {
+            setError(message(error));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label="Approved supplier">
+          <Select
+            required
+            value={supplierId}
+            onChange={(event) => setSupplierId(event.target.value)}
+            disabled={busy}
+          >
+            <option value="">Choose supplier…</option>
+            {choices.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Supplier link reference / reason">
+          <textarea
+            required
+            minLength={5}
+            maxLength={2000}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            disabled={busy}
+          />
+        </Field>
+        {error && (
+          <div className="callout danger" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="modal-actions">
+          <Button type="button" disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={busy || !supplierId}>
+            {busy ? "Linking…" : "Link supplier"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 function MasterList({
   master,
   kind,
   canManage,
   edit,
+  approve,
+  linkSupplier,
 }: {
   master: RmBootstrap;
   kind: "supplier" | "material";
   canManage: boolean;
   edit: (kind: "supplier" | "material", item: RmSupplier | RmMaterial) => void;
+  approve?: (supplier: RmSupplier) => void;
+  linkSupplier?: (material: RmMaterial) => void;
 }) {
   const [search, setSearch] = useState("");
   const rows = (
@@ -994,11 +1216,27 @@ function MasterList({
                   </td>
                   <td>{item.active ? "Active" : "Inactive"}</td>
                   <td>
+                    {linkSupplier && !("approval" in item) && (
+                      <Button size="sm" onClick={() => linkSupplier(item)}>
+                        Link supplier
+                      </Button>
+                    )}
+                    {approve &&
+                      "approval" in item &&
+                      item.active &&
+                      item.approval === "Pending" && (
+                        <Button size="sm" onClick={() => approve(item)}>
+                          Approve supplier
+                        </Button>
+                      )}
                     {canManage ? (
                       <Button size="sm" onClick={() => edit(kind, item)}>
                         Edit / deactivate
                       </Button>
-                    ) : (
+                    ) : (approve &&
+                        "approval" in item &&
+                        item.approval === "Pending") ||
+                      (linkSupplier && !("approval" in item)) ? null : (
                       "Read only"
                     )}
                   </td>
@@ -1503,18 +1741,25 @@ function RecordEditor({
       {record && (
         <div className="rm-record-actions">
           {linked ? (
-            <Button
-              onClick={async () => {
-                try {
-                  await openInspection(record.lot_id!);
-                  close();
-                } catch (error) {
-                  setError(message(error));
-                }
-              }}
-            >
-              Open Incoming QA inspection
-            </Button>
+            actor.role === "Incoming Materials" ? (
+              <span>
+                Incoming QA inspection created. The QA team handles testing and
+                release.
+              </span>
+            ) : (
+              <Button
+                onClick={async () => {
+                  try {
+                    await openInspection(record.lot_id!);
+                    close();
+                  } catch (error) {
+                    setError(message(error));
+                  }
+                }}
+              >
+                Open Incoming QA inspection
+              </Button>
+            )
           ) : (
             !readOnly && (
               <>
@@ -1763,18 +2008,25 @@ function MasterEditor({
               <Field label="Approval status">
                 <Select
                   value={data.approval}
-                  disabled={!rmCanManage(actor)}
+                  disabled={!rmCanManage(actor) && !master.canApproveSuppliers}
                   onChange={(event) => set("approval", event.target.value)}
                 >
                   <option>Pending</option>
                   <option>Approved</option>
-                  <option>Rejected</option>
+                  {rmCanManage(actor) && <option>Rejected</option>}
                 </Select>
-                {!rmCanManage(actor) && (
+                {master.canApproveSuppliers && !rmCanManage(actor) ? (
                   <small>
-                    New suppliers start Pending. A QA Manager or Administrator
-                    reviews approval.
+                    Select Approved after verifying this supplier to use it
+                    immediately.
                   </small>
+                ) : (
+                  !rmCanManage(actor) && (
+                    <small>
+                      New suppliers start Pending. A QA Manager or Administrator
+                      reviews approval.
+                    </small>
+                  )
                 )}
               </Field>
             </>

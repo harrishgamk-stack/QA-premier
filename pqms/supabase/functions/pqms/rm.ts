@@ -99,6 +99,12 @@ export async function handleRawMaterials(
   if (raw.length > 2_000_000)
     return respond({ error: "Submit smaller import batches." }, 413);
   const body = JSON.parse(raw);
+  if (action === "link-supplier") return respond(await rpc("rm_link_material_supplier",{
+    p_material:body.materialId,p_supplier:body.supplierId,p_version:body.version,p_reason:rmText(body.reason,"Supplier link reference / reason",2000),
+  }));
+  if (action === "approve-supplier") return respond(await rpc("rm_approve_supplier",{
+    p_id:body.id,p_version:body.version,p_reason:rmText(body.reason,"Approval reference / reason",2000),
+  }));
   if (action === "set-number")
     return respond(
       await rpc("rm_set_next_number", {

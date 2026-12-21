@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 import { execute, visibleState } from "../_shared/engine.ts";
-import type { Actor, State } from "../_shared/model.ts";
+import { emptyState, type Actor, type State } from "../_shared/model.ts";
+import { isIncomingOnly, canAccessApiModule } from "../_shared/module-access.ts";
 import { handleFinishedGoods } from "./fg.ts";
 import { handleUserAccess } from "./access.ts";
 import { handleCoa } from "./coa.ts";
@@ -82,6 +83,13 @@ Deno.serve(async (req) => {
       plants: (grants || []).map((g) => (g.plant_id === "A" ? "Plant A" : "Plant C")),
       canManageUsers: profile.can_manage_users,
     };
+    const requestedModule = new URL(req.url).searchParams.get("module") || "";
+    if (!canAccessApiModule(actor,requestedModule,req.method)) return respond({error:"This account has Incoming materials access only."},403);
+    if (isIncomingOnly(actor)) {
+      actor.canManageUsers=false;actor.certificateOfAnalysis=false;
+      if (!requestedModule) return respond({actor,state:emptyState()});
+      return await handleRawMaterials(req,db,actor,respond);
+    }
     const { data: fgStaff, error: fgStaffError } = await db.from("fg_staff").select("staff_id,department,sections").eq("user_id", user.id).eq("active", true).maybeSingle();
     if (fgStaffError) throw new Error("Finished Goods repository is unavailable. Apply the database migration.");
     if (fgStaff) actor.finishedGoods = { staffId: fgStaff.staff_id, department: fgStaff.department, sections: fgStaff.sections };

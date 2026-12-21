@@ -1,7 +1,7 @@
 import type { Actor, Role } from "./model";
 import type { FgSection } from "./fg-model";
 
-export const accessRoles: Role[] = ["Finished Goods", "Certificate of Analysis", "QA Inspector", "Laboratory", "Warehouse", "QA Manager", "Plant Manager", "Administrator"];
+export const accessRoles: Role[] = ["Incoming Materials", "Finished Goods", "Certificate of Analysis", "QA Inspector", "Laboratory", "Warehouse", "QA Manager", "Plant Manager", "Administrator"];
 export const operationGroups = [
   { label: "Receiving & documents", commands: ["register", "import", "update-receipt", "verify", "attachment"] },
   { label: "Laboratory testing", commands: ["assign", "start", "save-results", "submit"] },
@@ -19,7 +19,7 @@ export interface AccessUser {
   finishedGoods: { department: "QA" | "Warehouse"; sections: FgSection[] } | null;
 }
 export type AccessChange = Pick<AccessUser, "id" | "role" | "active" | "canManageUsers" | "plants" | "version" | "deniedCommands" | "finishedGoods" | "certificateOfAnalysis"> & { reason: string };
-export function canManageAccess(actor: Actor) { return actor.role === "Administrator" || actor.canManageUsers === true; }
+export function canManageAccess(actor: Actor) { return actor.role !== "Incoming Materials" && (actor.role === "Administrator" || actor.canManageUsers === true); }
 export function canResetStaffPassword(actor: Actor, target: AccessUser) {
   return canManageAccess(actor) && target.active && target.id !== actor.id && (actor.role === "Administrator" || (target.role !== "Administrator" && !target.canManageUsers));
 }
@@ -41,6 +41,7 @@ export function validateAccessChange(actor: Actor, target: AccessUser, input: Ac
   if (!canManageAccess(actor)) throw new Error("User Access permission is required.");
   if (target.id === actor.id) throw new Error("Another access administrator must change your own permissions.");
   if (input.id !== target.id || input.version !== target.version) throw new Error("This user's access changed. Refresh and retry.");
+  if (input.role === "Incoming Materials" && (input.canManageUsers || input.certificateOfAnalysis || input.finishedGoods)) throw new Error("Incoming Materials role cannot access other modules or manage users.");
   if (!accessRoles.includes(input.role) || typeof input.active !== "boolean" || typeof input.canManageUsers !== "boolean") throw new Error("Choose a valid role and account status.");
   if (actor.role !== "Administrator" && (target.role === "Administrator" || input.role === "Administrator" || target.canManageUsers !== input.canManageUsers)) throw new Error("Only an Administrator can change administrators or delegate User Access.");
   if (!Array.isArray(input.plants) || input.plants.some(p => !["A", "C"].includes(p)) || new Set(input.plants).size !== input.plants.length) throw new Error("Choose valid plant access.");

@@ -1,6 +1,6 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 await mkdir("supabase/functions/_shared", { recursive: true });
-for (const file of ["model", "engine", "fg-model", "fg-domain", "access-domain", "coa-domain", "rm-domain"]) {
+for (const file of ["model", "engine", "fg-model", "fg-domain", "access-domain", "coa-domain", "rm-domain", "module-access"]) {
   const source = await readFile(`src/lib/${file}.ts`, "utf8");
   await writeFile(
     `supabase/functions/_shared/${file}.ts`,

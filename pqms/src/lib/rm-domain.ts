@@ -117,6 +117,7 @@ export interface RmStats {
   missingCoa: number;
 }
 export interface RmBootstrap {
+  canApproveSuppliers?: boolean;
   canAddMasters?: boolean;
   canSetNumber?: boolean;
   suppliers: RmSupplier[];
@@ -153,7 +154,12 @@ export const rmCanRead = (actor: Actor) =>
   actor.plants.length > 0;
 export const rmCanWrite = (actor: Actor) =>
   rmCanRead(actor) &&
-  ["Administrator", "QA Manager", "QA Inspector"].includes(actor.role);
+  [
+    "Administrator",
+    "QA Manager",
+    "QA Inspector",
+    "Incoming Materials",
+  ].includes(actor.role);
 export const rmCanManage = (actor: Actor) =>
   rmCanRead(actor) && ["Administrator", "QA Manager"].includes(actor.role);
 export const rmToday = () =>
@@ -283,7 +289,8 @@ export function rmReviewIssues(record: RmRecord): string[] {
   const d = record.data,
     issues: string[] = [];
   if (d.quantity === null) issues.push("Quantity is blank.");
-  if (d.historical && d.qtyKg === null) issues.push("Recorded QTY/KG is blank.");
+  if (d.historical && d.qtyKg === null)
+    issues.push("Recorded QTY/KG is blank.");
   if (!d.deliveryOrder) issues.push("D/O number is blank.");
   if (d.historical?.expiry && !d.expiry)
     issues.push(`Invalid EXP: ${d.historical.expiry}`);

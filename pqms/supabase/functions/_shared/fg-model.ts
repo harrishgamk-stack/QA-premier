@@ -70,5 +70,6 @@ export function fgCellText(value: FgCell | undefined): string {
   return String(value);
 }
 export function fgCanEdit(actor: Actor, column: number) {
+  if (actor.role === "Incoming Materials") return false;
   return fgSections.some((section) => column >= section.from && column <= section.to && actor.finishedGoods?.sections.includes(section.id));
 }

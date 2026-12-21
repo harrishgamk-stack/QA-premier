@@ -878,6 +878,214 @@ export async function checkRawMaterialDatabase(db: PGlite) {
   console.log(
     "PASS: delegated operators can add new materials and pending suppliers with real audit identity, but cannot approve suppliers, edit existing masters, add duplicate names or retain revoked access.",
   );
+  const intake: Actor = {
+    id: crypto.randomUUID(),
+    name: "Synthetic incoming-only operator",
+    role: "Incoming Materials",
+    plants: ["Plant A", "Plant C"],
+  };
+  await db.exec("reset role");
+  await db.query("insert into auth.users values($1)", [intake.id]);
+  await db.query(
+    "insert into public.profiles(id,display_name,role_id,can_manage_users) values($1,$2,'Incoming Materials',true)",
+    [intake.id, intake.name],
+  );
+  await db.query(
+    "insert into public.user_plant_access values($1,'A'),($1,'C')",
+    [intake.id],
+  );
+  await db.query(
+    "insert into public.user_permissions values($1,'rm-add-masters',true),($1,'rm-set-number',true),($1,'rm-approve-suppliers',true),($1,'coa',true)",
+    [intake.id],
+  );
+  await db.exec("set role service_role");
+  const scopedBootstrap = await rpc<{
+    canAddMasters: boolean;
+    canSetNumber: boolean;
+    canApproveSuppliers: boolean;
+  }>("rm_bootstrap", intake);
+  assert(
+    scopedBootstrap.canAddMasters &&
+      scopedBootstrap.canSetNumber &&
+      scopedBootstrap.canApproveSuppliers,
+  );
+  const newPending = {
+    ...supplier,
+    id: crypto.randomUUID(),
+    code: "SYN-SCOPE-S1",
+    name: "Synthetic scoped supplier",
+    approval: "Pending",
+  };
+  await rpc("rm_write_master", intake, [
+    "supplier",
+    JSON.stringify(newPending),
+  ]);
+  const currentMat = (
+    await db.query<{ version: number }>(
+      "select version from public.rm_materials where id=$1",
+      [material.id],
+    )
+  ).rows[0];
+  await assert.rejects(
+    () =>
+      rpc("rm_link_material_supplier", intake, [
+        material.id,
+        newPending.id,
+        currentMat.version,
+        "Pending supplier cannot be linked",
+      ]),
+    /approved active supplier/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_approve_supplier", qa, [
+        newPending.id,
+        1,
+        "Unassigned staff cannot approve",
+      ]),
+    /approval access/,
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_approve_supplier", intake, [
+        newPending.id,
+        null,
+        "Missing version must be rejected",
+      ]),
+    /changed/,
+  );
+  const approvedSupplier = await rpc<{ approval: string; version: number }>(
+    "rm_approve_supplier",
+    intake,
+    [
+      newPending.id,
+      1,
+      "Verified supplier documents and approved for incoming deliveries",
+    ],
+  );
+  assert.equal(approvedSupplier.approval, "Approved");
+  assert.equal(approvedSupplier.version, 2);
+  await assert.rejects(
+    () =>
+      rpc("rm_approve_supplier", intake, [
+        newPending.id,
+        1,
+        "Stale approval must be rejected",
+      ]),
+    /changed/,
+  );
+  const linkedMaterial = await rpc<{
+    version: number;
+    suppliers: string[];
+    default_supplier_id: string;
+  }>("rm_link_material_supplier", intake, [
+    material.id,
+    newPending.id,
+    currentMat.version,
+    "Verified alternative supplier for this material",
+  ]);
+  assert(linkedMaterial.suppliers.includes(newPending.id));
+  assert.equal(
+    linkedMaterial.default_supplier_id,
+    material.default_supplier_id,
+  );
+  const immediateUse = await rpc<RmRecord>("rm_save_record", intake, [
+    JSON.stringify({
+      ...draft(390),
+      date: "2026-12-21",
+      plant: "A",
+      supplierId: newPending.id,
+    }),
+  ]);
+  assert.equal(immediateUse.data.supplier.id, newPending.id);
+  assert.equal(immediateUse.data.coa, "Pending verification");
+  const directApproved = {
+    ...newPending,
+    id: crypto.randomUUID(),
+    code: "SYN-SCOPE-S2",
+    name: "Synthetic explicitly approved supplier",
+    approval: "Approved",
+  };
+  assert.equal(
+    (
+      await rpc<{ approval: string }>("rm_write_master", intake, [
+        "supplier",
+        JSON.stringify(directApproved),
+      ])
+    ).approval,
+    "Approved",
+  );
+  const approvalHistory = await db.query<{
+    actor_id: string;
+    before_data: { approval: string };
+    after_data: { approval: string };
+  }>(
+    "select actor_id,before_data,after_data from public.rm_audit where entity_id=$1 and action='Supplier approved'",
+    [newPending.id],
+  );
+  assert.equal(approvalHistory.rows[0].actor_id, intake.id);
+  assert.equal(approvalHistory.rows[0].before_data.approval, "Pending");
+  assert.equal(approvalHistory.rows[0].after_data.approval, "Approved");
+  assert.equal(
+    (
+      await db.query<{ allowed: boolean }>(
+        "select private.can_use_coa($1) allowed",
+        [intake.id],
+      )
+    ).rows[0].allowed,
+    false,
+  );
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)", [
+    intake.id,
+  ]);
+  assert.equal(
+    (
+      await db.query<{ allowed: boolean }>(
+        "select private.can_access_plant('A') allowed",
+      )
+    ).rows[0].allowed,
+    false,
+  );
+  await assert.rejects(
+    () =>
+      rpc("pqms_update_user_access", intake, [
+        JSON.stringify({
+          id: qa.id,
+          version: 1,
+          role: "QA Inspector",
+          active: true,
+          canManageUsers: false,
+          plants: ["A"],
+          deniedCommands: [],
+          finishedGoods: null,
+          certificateOfAnalysis: false,
+          reason: "Stale manager flag must not grant access",
+        }),
+      ]),
+    /User Access permission/,
+  );
+  await db.exec("reset role");
+  await db.query(
+    "update public.user_permissions set allowed=false where user_id=$1 and permission='rm-approve-suppliers'",
+    [intake.id],
+  );
+  await db.exec("set role service_role");
+  await assert.rejects(
+    () =>
+      rpc("rm_write_master", intake, [
+        "supplier",
+        JSON.stringify({
+          ...directApproved,
+          id: crypto.randomUUID(),
+          code: "SYN-SCOPE-DENIED",
+          name: "Synthetic revoked approval",
+        }),
+      ]),
+    /Pending unless/,
+  );
+  console.log(
+    "PASS: Incoming Materials role approves suppliers and links approved alternatives for immediate intake; immutable identity audit, stale/revoked access and outside-module/storage denial remain enforced.",
+  );
   console.log(
     "PASS: monthly counters start independently, continue historical months, preserve void reservations, validate pack expressions and retain incomplete/discrepant historical values.",
   );
