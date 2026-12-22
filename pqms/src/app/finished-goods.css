@@ -4,6 +4,17 @@
 .fg-other-results input { width: 15px; height: 15px; margin: 0; accent-color: var(--green); }
 .fg-result-guidance { padding: 12px 16px 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
 .fg-result-warning { color: var(--ink); margin: 8px 0 0; font-weight: 600; }
+.fg-entry-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-areas: "batch results" "checks results" "release results" "warehouse results"; gap: 18px; align-items: start; margin-bottom: 18px; }
+.fg-entry-layout > .fg-editor-section { min-width: 0; margin-bottom: 0; }
+.fg-editor-batch { grid-area: batch; }
+.fg-editor-results { grid-area: results; }
+.fg-editor-checks { grid-area: checks; }
+.fg-editor-release { grid-area: release; }
+.fg-editor-warehouse { grid-area: warehouse; }
+.fg-editor-results .fg-form-grid { grid-template-columns: 1fr; }
+.fg-editor-checks .field:first-child { grid-column: 1 / -1; }
+.fg-section-title h3 { margin: 0; font-size: 14px; font-weight: 600; }
+@media(max-width: 760px) { .fg-entry-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "batch" "results" "checks" "release" "warehouse"; } }
 .fg-heading { gap: 20px; align-items: flex-start; }
 .fg-heading h1 { margin-top: 6px; }
 .fg-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 590px; }
