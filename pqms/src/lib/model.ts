@@ -298,7 +298,7 @@ export const demoActors: Actor[] = roles.map((role, i) => ({
     "Warehouse Officer (demo)",
     "Plant Manager (demo)",
     "System Administrator (demo)",
-    "Incoming Materials (demo)",
+    "Raw Materials (demo)",
   ][i],
   role,
   plants: ["Plant A", "Plant C"],

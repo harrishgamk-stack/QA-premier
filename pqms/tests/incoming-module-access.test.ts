@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   canAccessApiModule,
   canAccessWorkspaceModule,
+  isRawMaterialsOnly,
+  roleLabel,
 } from "../src/lib/module-access";
 import { execute, visibleState } from "../src/lib/engine";
 import { seedState } from "../src/lib/seed";
@@ -24,9 +26,13 @@ const incoming: Actor = {
     sections: ["intake", "checks", "release", "warehouse"],
   },
 };
-test("Incoming Materials scope permits only its workspace and API, including when old optional grants exist", () => {
-  assert(canAccessWorkspaceModule(incoming, "Incoming materials"));
+test("Raw-material job opens its separate workspace and API, including when old optional grants exist", () => {
+  assert(isRawMaterialsOnly(incoming));
+  assert.equal(roleLabel(incoming.role), 'Raw Materials');
+  assert.equal(roleLabel('QA Inspector'), 'QA Inspector');
+  assert(canAccessWorkspaceModule(incoming, "Raw materials"));
   for (const module of [
+    "Incoming materials",
     "Overview",
     "Laboratory testing",
     "Approval center",
@@ -54,7 +60,7 @@ test("Incoming Materials scope permits only its workspace and API, including whe
     canAccessApiModule({ ...incoming, role: "Administrator" }, "coa", "GET"),
   );
 });
-test("Incoming-only accounts receive no general quality state and cannot execute outside commands", () => {
+test("Raw-material-only accounts receive no general quality state and cannot execute outside commands", () => {
   const state = seedState(),
     view = visibleState(state, incoming);
   assert.equal(view.lots.length, 0);
