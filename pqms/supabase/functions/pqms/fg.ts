@@ -126,7 +126,7 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
     if(row.deleted_at)return respond({error:"Restore this deleted record before editing it."},409);
     if (row.month !== month || row.version !== body.expectedVersion) return respond({ error: "Another account changed this batch. Refresh before retrying." }, 409);
   }
-  const cells = applyFgChanges(row, actor, body.changes, body.reason, action === "create");
+  const cells = applyFgChanges(row, actor, body.changes, body.reason, action === "create", body.editOtherResults ?? false);
   const { data, error } = await db.rpc("fg_write_row", { p_id: row.id, p_month: month, p_cells: cells, p_expected_version: row.version, p_actor: actor.id, p_reason: action === "create" ? "New batch registered" : body.reason });
   if (error?.code === "40001") return respond({ error: "Another account changed this batch. Refresh before retrying." }, 409);
   fail(error); return respond({ row: data });

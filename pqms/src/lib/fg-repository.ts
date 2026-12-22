@@ -55,12 +55,12 @@ export async function fgRequest<T>(actor: Actor, action: string, parameters: Rec
     state.audit.unshift({id:crypto.randomUUID(),row_id:row.id,month:row.month,actor_name:actor.name,action:action==='delete'?'Record deleted':'Record restored',reason:input.reason,created_at:new Date().toISOString(),before_cells:structuredClone(row.cells),after_cells:structuredClone(row.cells)});
     localStorage.setItem(demoKey,JSON.stringify(state));value={row};
   } else if (action === "create" || action === "update") {
-    const input = body as { id?: string; month: string; expectedVersion?: number; changes: unknown; reason: string };
+    const input = body as { id?: string; month: string; expectedVersion?: number; changes: unknown; reason: string; editOtherResults?: boolean };
     validFgMonth(input.month);
     const row = action === "create" ? { id: crypto.randomUUID(), month: input.month, sequence: Math.max(0, ...state.rows.filter((r) => r.month === input.month).map((r) => r.sequence)) + 1, cells: Array(19).fill(""), version: 0 } as FgRow : state.rows.find((row) => row.id === input.id);
     if (!row || row.deleted_at || (action === "update" && row.version !== input.expectedVersion)) throw new Error("This batch changed. Refresh before trying again.");
     const before = [...row.cells];
-    row.cells = applyFgChanges(row, actor, input.changes, input.reason, action === "create"); row.version++;
+    row.cells = applyFgChanges(row, actor, input.changes, input.reason, action === "create", input.editOtherResults ?? false); row.version++;
     if (action === "create") state.rows.push(row);
     if (!state.months.some((month) => month.month === row.month)) state.months.push({ month: row.month, template_key: "DEC", count: 0 });
     state.audit.unshift({ id: crypto.randomUUID(), row_id: row.id, month: row.month, actor_name: actor.name, action: action === "create" ? "Batch created" : "Batch updated", reason: input.reason || "New batch registered", created_at: new Date().toISOString(), before_cells: action === "create" ? null : before, after_cells: row.cells });

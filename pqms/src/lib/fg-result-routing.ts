@@ -10,7 +10,7 @@ export const fgResultRoutes = [
 export type FgResultColumn = 5 | 6 | 7 | 8;
 export interface FgResultRoute { column: FgResultColumn | null; label: string; status: 'matched' | 'unknown' | 'ambiguous' }
 function normalized(value: string) {
-  return value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  return value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ').replace(/\blifebouy\b/g, 'lifebuoy');
 }
 export function fgResultRoute(product: FgCell | undefined): FgResultRoute {
   const name = normalized(fgCellText(product));

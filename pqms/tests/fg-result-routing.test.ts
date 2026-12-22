@@ -11,11 +11,35 @@ test('every supplied product selects its assigned result field, independent of c
   assert.equal(fgResultRoute(`${product.replaceAll(' ','-')} / batch variant`).column,route.column,product);
  }
  assert.equal(fgResultRoute('Lifebuoy Total 10').column,5);
+ assert.equal(fgResultRoute('Lifebouy Charcoal').column,5);
  assert.equal(fgResultRoute('001 - Lux Shower Gel').column,5);
  assert.equal(fgResultRoute('Luxe Shampoo').column,7);
  assert.equal(fgResultRoute('Harpic Powder Regular 1kg').column,6);
  assert.equal(fgResultRoute('Artificial Rose Pink Colour').column,8);
  assert.equal(fgResultRoute('Artificial Sunlight Fragrance').column,8);
+});
+test('every listed product can save its assigned test without filling other results',()=>{
+ for(const route of fgResultRoutes)for(const product of route.products){
+  const cells=Array(19).fill('');
+  const row:FgRow={id:'fixture',month:'2026-12',sequence:1,version:0,cells};
+  const saved=applyFgChanges(row,person('sabrina'),{0:'TEST-BATCH',4:product,[route.column]:'Pass'},'',true);
+  for(const column of [5,6,7,8])assert.equal(saved[column],column===route.column?'Pass':'-',product);
+ }
+});
+test('backend requires a boolean override for other results and never expands role access',()=>{
+ const cells=Array(19).fill('');cells[0]='TEST';cells[4]='Lifebuoy';
+ const row:FgRow={id:'fixture',month:'2026-12',sequence:1,version:1,cells};
+ for(const column of [6,7,8]){
+  assert.throws(()=>applyFgChanges(row,person('sabrina'),{[column]:'Pass'},'Extra test'),/Edit others too/);
+  assert.equal(applyFgChanges(row,person('sabrina'),{[column]:'Pass'},'Extra test',false,true)[column],'Pass');
+ }
+ assert.throws(()=>applyFgChanges(row,person('sabrina'),{7:'Pass'},'Extra test',false,'yes' as unknown as boolean),/valid Edit others too/);
+ for(const name of ['rapidah','fatimah','aireen','masitah','ira','renuka','dines'])assert.throws(()=>applyFgChanges(row,person(name),{7:'Pass'},'Extra test',false,true),/another department/);
+ assert.throws(()=>applyFgChanges(row,person('sabrina'),{4:'Fruiser',5:'Pass'},'Change product'),/Edit others too/);
+ assert.equal(applyFgChanges(row,person('sabrina'),{4:'Fruiser',5:'Pass'},'Change product',false,true)[5],'Pass');
+ const unknown={...row,cells:[...cells]};unknown.cells[4]='Unknown product';
+ assert.throws(()=>applyFgChanges(unknown,person('sabrina'),{5:'Pass'},'Choose result'),/Edit others too/);
+ assert.equal(applyFgChanges(unknown,person('sabrina'),{5:'Pass'},'Choose result',false,true)[5],'Pass');
 });
 test('unmatched, ambiguous and partial brand names require the explicit other-results option',()=>{
  for(const product of ['',null,'Unknown wash','Luxury cream','Superlifebuoy','Artificially coloured','Rose Artificial Colour','Harpic Liquid'])assert.equal(fgResultRoute(product).status,'unknown',String(product));

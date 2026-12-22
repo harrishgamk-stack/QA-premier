@@ -46,7 +46,7 @@ test("Live-build owner demo routes inspection and Finished Goods edits entirely 
     assert.equal(initial.count, 5);
     assert(initial.rows.every(row => String(row.cells[0]).startsWith("DEMO-")));
     const row = initial.rows[0];
-    await tracking.fgRequest(actor, "update", {}, { id: row.id, month, expectedVersion: row.version, changes: { "5": "Pass" }, reason: "Practice a local demo result" });
+    await tracking.fgRequest(actor, "update", {}, { id: row.id, month, expectedVersion: row.version, changes: { "5": "Pass" }, reason: "Practice a local demo result", editOtherResults: true });
     const updated = await tracking.fgRequest<{ rows: FgRow[] }>(actor, "list", { month });
     assert.equal(updated.rows[0].cells[5], "Pass");
     assert.equal(networkCalls, 0);

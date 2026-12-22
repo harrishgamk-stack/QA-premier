@@ -1,5 +1,6 @@
 import type { Actor } from "./model";
-import { fgCanEdit, fgCelsisPending, fgMicroTestColumns, fgNewCells, type FgCell, type FgRow } from "./fg-model";
+import { fgCanEdit, fgNewCells, type FgCell, type FgRow } from "./fg-model";
+import { fgCanEditResult, fgIsResultColumn } from "./fg-result-routing";
 
 export function validFgMonth(value: unknown): string {
   if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || Number(value.slice(0, 4)) < 2000 || Number(value.slice(0, 4)) > 2199) throw new Error("Choose a valid year and month.");
@@ -28,9 +29,10 @@ export function validateFgCells(cells: unknown): FgCell[] {
   if (!Array.isArray(cells) || cells.length !== 19) throw new Error("A tracking row must contain the original 19 columns (B–T).");
   return cells.map(validateFgCell);
 }
-export function applyFgChanges(row: FgRow, actor: Actor, changes: unknown, reason: unknown, creating = false): FgCell[] {
+export function applyFgChanges(row: FgRow, actor: Actor, changes: unknown, reason: unknown, creating = false, editOtherResults = false): FgCell[] {
   if (!actor.finishedGoods || !changes || typeof changes !== "object" || Array.isArray(changes)) throw new Error("Your account has no tracking edit access.");
   if (!creating && (typeof reason !== "string" || !reason.trim() || reason.length > 2000)) throw new Error("Enter a reason for this change.");
+  if (typeof editOtherResults !== "boolean") throw new Error("Choose a valid Edit others too setting.");
   const next = creating ? fgNewCells() : [...row.cells];
   const entries = Object.entries(changes);
   if (!entries.length) throw new Error("There are no changes to save.");
@@ -42,9 +44,10 @@ export function applyFgChanges(row: FgRow, actor: Actor, changes: unknown, reaso
     if (column >= 10 && column <= 14 && !["", "Y", "N", "NA"].includes(String(next[column] ?? ""))) throw new Error("Approval fields accept Y, N or NA.");
     if (column === 16 && !["", "D", "ND", "P"].includes(String(next[column] ?? ""))) throw new Error("Warehouse status accepts D, ND or P.");
   }
-  if ((creating || entries.some(([key]) => [5, ...fgMicroTestColumns].includes(Number(key)))) && fgCelsisPending(next[5])) {
-    if (entries.some(([key, value]) => fgMicroTestColumns.some(column => column === Number(key)) && !fgCelsisPending(value as FgCell))) throw new Error("Choose a Celsis result before editing the microbiology tests.");
-    for (const column of fgMicroTestColumns) next[column] = "-";
+  const baseline = creating ? fgNewCells() : row.cells;
+  for (const [key] of entries) {
+    const column = Number(key);
+    if (fgIsResultColumn(column) && JSON.stringify(next[column]) !== JSON.stringify(baseline[column]) && !fgCanEditResult(actor, column, next[4], editOtherResults)) throw new Error("Tick Edit others too to change results outside this product's assigned test.");
   }
   const upstreamChanged = next.some((value, column) => column < 14 && JSON.stringify(value) !== JSON.stringify(row.cells[column]));
   if (String(row.cells[14]).trim().replace(/\.$/, "").toUpperCase() === "Y" && upstreamChanged && next[14] === row.cells[14]) throw new Error("QA release must be reopened before changing approved batch details or checks.");
