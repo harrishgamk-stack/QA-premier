@@ -21,6 +21,7 @@ import {
 } from "@/lib/rm-inspection-domain";
 import { createRmInspectionWorkbook } from "@/lib/rm-inspection-workbook";
 import { Badge, Button, Field, Modal, Select } from "./ui";
+import { RmSupplierCoaDialog } from "./rm-supplier-coa";
 const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "The operation could not be completed.";
 type SpecList = { specifications: RmSpecification[]; canRelease: boolean };
@@ -61,6 +62,7 @@ export function RmInspectionReportDialog({
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [reason, setReason] = useState("");
+  const [importCoa, setImportCoa] = useState(false);
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -272,23 +274,31 @@ export function RmInspectionReportDialog({
           ) : (
             <>
               {!report && (
-                <Field label="Raw material report template">
-                  <Select
-                    value={specId}
-                    disabled={!editable}
-                    onChange={(e) => setSpecId(e.target.value)}
-                  >
-                    <option value="">
-                      Choose the matching material from the uploaded workbook
-                    </option>
-                    {rmReportTemplates(specs, receipt).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.data.materialName} · {s.data.itemCode} ·{" "}
-                        {s.data.sourceSheet}
+                <>
+                  <Field label="Raw material report template">
+                    <Select
+                      value={specId}
+                      disabled={!editable}
+                      onChange={(e) => setSpecId(e.target.value)}
+                    >
+                      <option value="">
+                        Choose the matching material from the uploaded workbook
                       </option>
-                    ))}
-                  </Select>
-                </Field>
+                      {rmReportTemplates(specs, receipt).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.data.materialName} · {s.data.itemCode} ·{" "}
+                          {s.data.sourceSheet}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Button
+                    disabled={!editable}
+                    onClick={() => setImportCoa(true)}
+                  >
+                    Material not in templates? Upload supplier COA & extract
+                  </Button>
+                </>
               )}
               {!spec && (
                 <div className="callout">
@@ -641,6 +651,33 @@ export function RmInspectionReportDialog({
         <div className="callout danger" role="alert">
           {error}
         </div>
+      )}
+      {importCoa && (
+        <RmSupplierCoaDialog
+          actor={actor}
+          receipt={receipt}
+          close={() => setImportCoa(false)}
+          saved={(created, source) => {
+            setSpecs((prior) => [
+              created,
+              ...prior.filter((s) => s.id !== created.id),
+            ]);
+            setSpecId(created.id);
+            setData((prior) => ({
+              ...prior,
+              results: {},
+              allConformUsed: false,
+              coaReceived: true,
+              coaVerified: false,
+              coaReference: prior.coaReference || source.name,
+              attachments: [...(prior.attachments || []), source],
+            }));
+            setImportCoa(false);
+            setNotice(
+              "Material template saved and selected. Review this delivery’s COA and enter its fresh inspection results.",
+            );
+          }}
+        />
       )}
     </Modal>
   );

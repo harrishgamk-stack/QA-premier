@@ -10,6 +10,17 @@ export interface RmParameter {
   row: number;
 }
 export interface RmSpecificationData {
+  coaSource?: {
+    path: string;
+    name: string;
+    mime: string;
+    size: number;
+    fileHash: string;
+    method: string;
+    reviewedBy: string;
+    reviewedAt: string;
+  };
+  exportBaseParameterCount?: number;
   materialName: string;
   supplierName: string;
   manufacturer: string;
@@ -138,7 +149,10 @@ export function rmReportIssues(
 export function rmReportTemplates(specs: RmSpecification[], receipt: RmRecord) {
   return specs.filter(
     (s) =>
-      s.status === "Template" ||
+      (s.status === "Template" &&
+        (!s.material_id ||
+          (s.material_id === receipt.material_id &&
+            s.supplier_id === receipt.supplier_id))) ||
       (s.status === "Approved" &&
         s.material_id === receipt.material_id &&
         s.supplier_id === receipt.supplier_id),
@@ -151,11 +165,13 @@ export function rmSuggestedTemplate(
 ) {
   const eligible = rmReportTemplates(specs, receipt);
   if (preferred && eligible.some((s) => s.id === preferred)) return preferred;
-  const mapped = eligible.find(
-    (s) =>
-      s.material_id === receipt.material_id &&
-      s.supplier_id === receipt.supplier_id,
-  );
+  const mapped = [...eligible]
+    .sort((a, b) => b.revision - a.revision)
+    .find(
+      (s) =>
+        s.material_id === receipt.material_id &&
+        s.supplier_id === receipt.supplier_id,
+    );
   if (mapped) return mapped.id;
   const normalize = (text: string) =>
     text.trim().replace(/\s+/g, " ").toLowerCase();

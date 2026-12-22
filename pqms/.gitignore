@@ -12,3 +12,4 @@ supabase/.temp/
 
 .vercel
 public/vendor/pdfjs-*/
+public/vendor/tesseract-*/

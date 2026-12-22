@@ -10,6 +10,99 @@ export async function createRmInspectionWorkbook(
   const sheet = book.getWorksheet(template.sheet)!;
   const spec = report.specification.data,
     d = report.receipt.data;
+  if (spec.exportBaseParameterCount !== undefined) {
+    const start = 23,
+      oldCount = spec.exportBaseParameterCount,
+      count = spec.parameters.length,
+      delta = count - oldCount,
+      last = sheet.rowCount;
+    if (
+      !Number.isInteger(oldCount) ||
+      oldCount < 1 ||
+      oldCount > 100 ||
+      count < 1 ||
+      count > 100
+    )
+      throw new Error("Invalid supplier COA template layout.");
+    const styles = Array.from({ length: 6 }, (_, index) =>
+      structuredClone(sheet.getCell(start, index + 1).style),
+    );
+    const height = sheet.getRow(start).height || 24;
+    const ranges = (sheet.model.merges || []).map((range) => {
+      const m = range.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/);
+      if (!m) throw new Error("Unsupported form merge.");
+      return {
+        range,
+        left: m[1],
+        top: Number(m[2]),
+        right: m[3],
+        bottom: Number(m[4]),
+      };
+    });
+    const parameterMerges = ranges.filter(
+      (r) => r.top === start && r.bottom === start,
+    );
+    for (const r of ranges) sheet.unMergeCells(r.range);
+    sheet.spliceRows(
+      start,
+      oldCount,
+      ...Array.from({ length: count }, () => Array(6).fill(null)),
+    );
+    for (const r of ranges) {
+      if (r.bottom < start) sheet.mergeCells(r.range);
+      else if (r.top >= start + oldCount)
+        sheet.mergeCells(
+          `${r.left}${r.top + delta}:${r.right}${r.bottom + delta}`,
+        );
+      else if (r.top < start || r.bottom >= start + oldCount)
+        throw new Error("Form merge crosses the parameter table.");
+    }
+    for (let i = 0; i < count; i++) {
+      const row = start + i;
+      for (let col = 1; col <= 6; col++) {
+        sheet.getCell(row, col).style = structuredClone(styles[col - 1]);
+        sheet.getCell(row, col).alignment = {
+          ...sheet.getCell(row, col).alignment,
+          wrapText: true,
+          vertical: "middle",
+        };
+      }
+      for (const merge of parameterMerges)
+        sheet.mergeCells(`${merge.left}${row}:${merge.right}${row}`);
+      const p = spec.parameters[i],
+        values = [p.name, p.specification, p.reference, p.method];
+      const lines = values.map((value, index) =>
+        value
+          .split("\n")
+          .reduce(
+            (total, line) =>
+              total +
+              Math.max(
+                1,
+                Math.ceil(
+                  line.length /
+                    Math.max(
+                      10,
+                      (sheet.getColumn(index + 1).width || 20) * 1.1,
+                    ),
+                ),
+              ),
+            0,
+          ),
+      );
+      sheet.getRow(row).height = Math.min(
+        409.5,
+        Math.max(height, Math.max(...lines) * 12 + 6),
+      );
+    }
+    sheet.pageSetup.printArea = `A1:F${last + delta}`;
+    if (count > 22) {
+      sheet.pageSetup.fitToPage = true;
+      sheet.pageSetup.fitToWidth = 1;
+      sheet.pageSetup.fitToHeight = 0;
+      sheet.pageSetup.printTitlesRow = "1:22";
+    }
+  }
   const write = (row: number, col: number, value: string | number | null) => {
     const cell = sheet.getCell(row, col);
     if (cell.value == null && (value == null || value === "")) return;

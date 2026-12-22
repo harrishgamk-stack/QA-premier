@@ -2,6 +2,8 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 import type { Actor } from "../_shared/model.ts";
 import type { FgRow, FgStaff } from "../_shared/fg-model.ts";
 import { applyFgChanges, fgMonthsBetween, validFgMonth, validateFgCells } from "../_shared/fg-domain.ts";
+import { fgCanDelete } from "../_shared/fg-model.ts";
+import { validateDeletionRequest } from "../_shared/record-deletion.ts";
 
 function fail(error: { message: string } | null) { if (error) throw new Error(error.message); }
 async function provisionStaff(db: SupabaseClient, staff: FgStaff) {
@@ -39,7 +41,7 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
       return respond({ staff: (data || []).map(({ user_id, ...person }) => ({ ...person, account_ready: !!user_id })) });
     }
     if (action === "months") {
-      const { data, error } = await db.from("fg_months").select("month,template_key,source_name,importing,expected_count,fg_tracking_rows(count)").order("month");
+      const { data, error } = await db.from("fg_months").select("month,template_key,source_name,importing,expected_count,fg_tracking_rows(count)").is("fg_tracking_rows.deleted_at",null).order("month");
       fail(error);
       return respond({ months: (data || []).map(({ fg_tracking_rows, ...month }) => ({ ...month, count: fg_tracking_rows?.[0]?.count || 0 })) });
     }
@@ -56,7 +58,10 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
       const { count, error } = await db.from("fg_tracking_audit").select("id", { count: "exact", head: true });
       fail(error); exportRevision = count;
     }
-    let query = db.from("fg_tracking_rows").select("id,month,sequence,cells,version,source_row,source_name,updated_at", { count: "exact" });
+    const deleted=url.searchParams.get("deleted")==="true";
+    if(deleted&&!fgCanDelete(actor))return respond({error:"Batch intake and QA release access are required to view deleted records."},403);
+    let query = db.from("fg_tracking_rows").select("id,month,sequence,cells,version,source_row,source_name,updated_at,deleted_at", { count: "exact" });
+    query=deleted?query.not("deleted_at","is",null):query.is("deleted_at",null);
     if (exporting) {
       const from = validFgMonth(url.searchParams.get("from")), to = validFgMonth(url.searchParams.get("to"));
       fgMonthsBetween(from, to);
@@ -78,6 +83,13 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
   const raw = await req.text();
   if (raw.length > 2_000_000) return respond({ error: "Upload smaller import chunks." }, 413);
   const body = JSON.parse(raw);
+  if(action==="delete"||action==="restore") {
+    if(!fgCanDelete(actor))return respond({error:"Batch intake and QA release access are required to delete or restore tracking records."},403);
+    const input=validateDeletionRequest(body);
+    const result=await db.rpc("pqms_set_record_deleted",{p_module:"fg",p_actor:actor.id,p_id:input.id,p_expected:input.expectedVersion,p_deleted:action==="delete",p_reason:input.reason});
+    if(result.error?.code==="40001")return respond({error:result.error.message},409);fail(result.error);
+    return respond({row:result.data});
+  }
   if (["provision-all", "staff-setup", "import"].includes(action)) {
     if (actor.role !== "Administrator") return respond({ error: "Administrator access is required." }, 403);
     if (action === "import") {
@@ -107,6 +119,7 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
   else {
     const { data, error } = await db.from("fg_tracking_rows").select("*").eq("id", body.id).single();
     fail(error); row = data as FgRow;
+    if(row.deleted_at)return respond({error:"Restore this deleted record before editing it."},409);
     if (row.month !== month || row.version !== body.expectedVersion) return respond({ error: "Another account changed this batch. Refresh before retrying." }, 409);
   }
   const cells = applyFgChanges(row, actor, body.changes, body.reason, action === "create");

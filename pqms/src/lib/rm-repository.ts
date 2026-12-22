@@ -73,7 +73,7 @@ export async function rmRequest<T>(
     if (data?.error) throw new Error(data.error);
     return data as T;
   }
-  if(['report','specifications','report-template','report-save','specification-save'].includes(action))
+  if(['report','specifications','report-template','report-save','specification-save','report-upload','report-document','coa-template-create'].includes(action))
     throw new Error('Inspection reports use the live Incoming Materials repository. Sign in to the live system to use this workflow.');
   const raw = localStorage.getItem(key),
     state: Local = raw ? JSON.parse(raw) : empty();

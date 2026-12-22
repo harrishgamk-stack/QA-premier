@@ -127,3 +127,131 @@ test("Direct-template download preserves original report title, rich text, heade
   assert.equal(r.getCell("E23").text, "Conform");
   assert.equal(r.getCell("F39").text, "Synthetic Farez");
 });
+
+test("Supplier-created templates expand and shrink the original parameter table while preserving footer merges and fresh results", async () => {
+  const base = new Excel.Workbook(),
+    sheet = base.addWorksheet("Original G33");
+  sheet.getCell("A4").value =
+    "RAW MATERIAL SPECIFICATION & INCOMING INSPECTION REPORT";
+  sheet.mergeCells("A4:D4");
+  sheet.getCell("F4").value = "QA-FO-G33-05";
+  sheet.getCell("F7").value = "Revision No :";
+  sheet.getCell("B7").value = "Old material";
+  sheet.getCell("B8").value = "Old supplier";
+  sheet.getCell("B9").value = "Old manufacturer";
+  sheet.getCell("B10").value = 123;
+  sheet.getCell("B13").value = "Old storage";
+  for (const row of [23, 24]) {
+    sheet.getCell(row, 1).value = "OLD PARAMETER";
+    sheet.getCell(row, 2).value = "OLD SPEC";
+    sheet.getCell(row, 5).value = "OLD BATCH RESULT";
+    sheet.mergeCells(`E${row}:F${row}`);
+    sheet.getRow(row).height = 30;
+  }
+  sheet.getCell("A25").value = "Raw Material Specification Prepared by";
+  sheet.mergeCells("A25:A28");
+  sheet.getCell("A29").value = "Raw Material Specification Approved by";
+  sheet.mergeCells("A29:A32");
+  sheet.getCell("D33").value = "Inspected and Released by";
+  sheet.getCell("D37").value = "Inspection Remarks";
+  sheet.getCell("D42").value = "Verified by";
+  sheet.pageSetup.printArea = "A1:F42";
+  const template = {
+    sheet: sheet.name,
+    xlsx: Buffer.from(await base.xlsx.writeBuffer()).toString("base64"),
+  };
+  for (const count of [1, 3, 30]) {
+    const parameters = Array.from({ length: count }, (_, i) => ({
+      id: `p${23 + i}`,
+      row: 23 + i,
+      name: `New parameter ${i + 1}`,
+      specification: `New specification ${i + 1}`,
+      reference: "Supplier COA",
+      method: "As per COA supplier",
+      min: null,
+      max: null,
+    }));
+    const report = {
+      status: "Approved",
+      specification: {
+        status: "Template",
+        revision: 1,
+        approved_by: null,
+        approved_at: null,
+        data: {
+          materialName: "New material",
+          supplierName: "New supplier",
+          manufacturer: "",
+          itemCode: "",
+          category: "",
+          precautions: "",
+          parameters,
+          formNumber: "QA-FO-G33-05",
+          preparedBy: "",
+          preparedPosition: "",
+          preparedDate: "",
+          exportBaseParameterCount: 2,
+        },
+      },
+      receipt: {
+        analysis_no: "SYN-COA",
+        received_date: "2026-12-22",
+        data: {
+          deliveryOrder: "NEW-DO",
+          lotNumber: "NEW-LOT",
+          quantity: 5,
+          expiry: "",
+        },
+      },
+      data: {
+        samplingSize: "100 g",
+        coaReceived: true,
+        coaReference: "New supplier COA",
+        remarks: "",
+        results: Object.fromEntries(
+          parameters.map((p) => [p.id, { actual: "", conformity: "Conform" }]),
+        ),
+      },
+      released_by: "Synthetic Farez",
+      released_at: "2026-12-22T08:00:00Z",
+    } as unknown as RmInspectionReport;
+    const output = await createRmInspectionWorkbook(report, template),
+      reloaded = new Excel.Workbook();
+    await reloaded.xlsx.load((await output.xlsx.writeBuffer()) as any);
+    const s = reloaded.worksheets[0],
+      delta = count - 2;
+    assert.equal(
+      s.getCell("A4").text,
+      "RAW MATERIAL SPECIFICATION & INCOMING INSPECTION REPORT",
+    );
+    assert.equal(
+      s.getCell(25 + delta, 1).text,
+      "Raw Material Specification Prepared by",
+    );
+    assert.equal(s.getCell(33 + delta, 4).text, "Inspected and Released by");
+    assert.equal(s.getCell(34 + delta, 6).text, "Synthetic Farez");
+    assert(s.model.merges.includes(`A${25 + delta}:A${28 + delta}`));
+    assert.equal(s.pageSetup.printArea, `A1:F${42 + delta}`);
+    for (const p of parameters) {
+      assert.equal(s.getCell(p.row, 1).text, p.name);
+      assert.equal(s.getCell(p.row, 5).text, "Conform");
+    }
+    const values: string[] = [];
+    s.eachRow((r) =>
+      r.eachCell((c) => {
+        if (c.value != null) values.push(c.text);
+      }),
+    );
+    assert(
+      !values.some((v) =>
+        /OLD BATCH RESULT|OLD SPEC|OLD PARAMETER|Old material|Old manufacturer/.test(
+          v,
+        ),
+      ),
+    );
+    if (count > 22) {
+      assert.equal(s.pageSetup.fitToHeight, 0);
+      assert.equal(s.pageSetup.printTitlesRow, "1:22");
+    }
+  }
+});

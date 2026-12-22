@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 import type { Actor, State } from "../_shared/model.ts";
 import { execute } from "../_shared/engine.ts";
+import { validateRmCoaInput } from '../_shared/rm-coa-domain.ts';
 import {
   rmCanRead,
   rmCanWrite,
@@ -15,6 +16,14 @@ import {
 const check = (error: { message: string } | null) => {
   if (error) throw new Error(error.message);
 };
+async function evidenceBlob(db:SupabaseClient,record:RmRecord,a:{path:string;name:string;size:number;mime:string}) {
+  if(!a||typeof a.path!=="string"||!a.path.startsWith(`${record.plant_id}/rm-${record.id}/`)||!/^[-a-f0-9]{36}$/.test(a.path.split('/').at(-1)||'')||typeof a.name!=="string"||!a.name.trim()||a.name.length>200||!["application/pdf","image/png","image/jpeg"].includes(a.mime)||!Number.isSafeInteger(a.size)||a.size<1||a.size>10485760)throw new Error("Invalid report document.");
+  const blob=await db.storage.from("qa-documents").download(a.path);check(blob.error);
+  if(!blob.data||blob.data.size!==a.size||blob.data.type!==a.mime)throw new Error("Document metadata does not match uploaded evidence.");
+  const b=new Uint8Array(await blob.data.slice(0,8).arrayBuffer());
+  if(!(a.mime==='application/pdf'?String.fromCharCode(...b.slice(0,5))==='%PDF-':a.mime==='image/png'?b[0]===137&&b[1]===80&&b[2]===78&&b[3]===71:b[0]===255&&b[1]===216&&b[2]===255))throw new Error("Document content does not match its file type.");
+  return blob.data;
+}
 export async function handleRawMaterials(
   req: Request,
   db: SupabaseClient,
@@ -116,8 +125,18 @@ export async function handleRawMaterials(
     return respond({ error: "Submit smaller import batches." }, 413);
   const body = JSON.parse(raw);
   if(action === "specification-save") return respond(await rpc("rm_save_specification",{p_change:body}));
+  if(action === "coa-template-create") {
+    if(!rmCanWrite(actor))return respond({error:"Incoming inspection write access is required."},403);
+    const r=await rpc<{record:RmRecord}>("rm_read_report",{p_record:body.recordId});
+    const reviewed=validateRmCoaInput(body.input),blob=await evidenceBlob(db,r.record,body.source);
+    const fileHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('');
+    const source={path:body.source.path,name:body.source.name,mime:body.source.mime,size:body.source.size,method:body.source.method,fileHash};
+    return respond(await rpc('rm_create_coa_template',{p_record:body.recordId,p_data:{...reviewed,reviewed:true,source}}));
+  }
   if(action === "report-upload") {
     if(!rmCanWrite(actor))return respond({error:"Incoming inspection write access is required."},403);
+    const permission=await db.from('user_permissions').select('allowed').eq('user_id',actor.id).eq('permission','register').maybeSingle();check(permission.error);
+    if(permission.data?.allowed===false)return respond({error:'Incoming inspection write access has been restricted.'},403);
     const r=await rpc<{record:RmRecord;report:{status:string}|null}>("rm_read_report",{p_record:body.recordId});
     if(r.record.voided||r.record.lot_id||(r.report&&r.report.status!=="Draft"))throw new Error("This report cannot accept new documents.");
     if(!["application/pdf","image/png","image/jpeg"].includes(body.mime)||!Number.isSafeInteger(body.size)||body.size<1||body.size>10485760)throw new Error("Choose a PDF, PNG or JPEG up to 10 MB.");
@@ -130,11 +149,7 @@ export async function handleRawMaterials(
       if(!Array.isArray(body.data.attachments)||body.data.attachments.length>10)throw new Error("Attach at most ten documents.");
       const r=await rpc<{record:RmRecord}>("rm_read_report",{p_record:body.recordId});
       for(const a of body.data.attachments){
-        if(typeof a.path!=="string"||!a.path.startsWith(`${r.record.plant_id}/rm-${r.record.id}/`)||!/^[-a-f0-9]{36}$/.test(a.path.split('/').at(-1)||'')||typeof a.name!=="string"||!a.name.trim()||a.name.length>200||!["application/pdf","image/png","image/jpeg"].includes(a.mime)||!Number.isSafeInteger(a.size)||a.size<1||a.size>10485760)throw new Error("Invalid report document.");
-        const blob=await db.storage.from("qa-documents").download(a.path);check(blob.error);
-        if(!blob.data||blob.data.size!==a.size||blob.data.type!==a.mime)throw new Error("Document metadata does not match uploaded evidence.");
-        const b=new Uint8Array(await blob.data.slice(0,8).arrayBuffer());
-        if(!(a.mime==='application/pdf'?String.fromCharCode(...b.slice(0,5))==='%PDF-':a.mime==='image/png'?b[0]===137&&b[1]===80&&b[2]===78&&b[3]===71:b[0]===255&&b[1]===216&&b[2]===255))throw new Error("Document content does not match its file type.");
+        await evidenceBlob(db,r.record,a);
       }
     }
     return respond(await rpc("rm_save_report",{p_change:body}));

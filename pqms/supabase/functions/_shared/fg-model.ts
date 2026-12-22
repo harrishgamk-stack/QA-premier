@@ -21,6 +21,7 @@ export interface FgRow {
   source_row?: number | null;
   source_name?: string | null;
   updated_at?: string;
+  deleted_at?: string | null;
 }
 export interface FgMonth {
   month: string;
@@ -72,4 +73,7 @@ export function fgCellText(value: FgCell | undefined): string {
 export function fgCanEdit(actor: Actor, column: number) {
   if (actor.role === "Incoming Materials") return false;
   return fgSections.some((section) => column >= section.from && column <= section.to && actor.finishedGoods?.sections.includes(section.id));
+}
+export function fgCanDelete(actor: Actor) {
+  return actor.role !== 'Incoming Materials' && (actor.role === 'Administrator' || !!(actor.finishedGoods?.sections.includes('intake') && actor.finishedGoods.sections.includes('release')));
 }

@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Download, Eye, LockKeyhole, Plus, RefreshCw, Search, ShieldCheck, Upload, Users } from "lucide-react";
 import type { Actor } from "@/lib/model";
-import { fgCanEdit, fgCellText, fgColumns, fgSections, type FgAudit, type FgCell, type FgMonth, type FgRow, type FgStaff } from "@/lib/fg-model";
+import { fgCanDelete, fgCanEdit, fgCellText, fgColumns, fgSections, type FgAudit, type FgCell, type FgMonth, type FgRow, type FgStaff } from "@/lib/fg-model";
 import { fgMonthsBetween } from "@/lib/fg-domain";
 import { fgExportRows, fgRequest, fgTrackingListRows } from "@/lib/fg-repository";
 import { fgFilterTrackingRows, validateFgDateRange, type FgDateRange } from "@/lib/fg-list";
 import { createFgWorkbook, parseFgWorkbook, type FgImportedMonth } from "@/lib/fg-workbook";
 import { isLive } from "@/lib/repository";
 import { Badge, Button, Empty, Field, Modal } from "./ui";
+import { RecordDeletion } from './record-deletion';
 
 const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const message = (reason: unknown) => reason instanceof Error ? reason.message : "The operation could not be completed.";
@@ -17,6 +18,7 @@ type Notify = (message: string, error?: boolean) => void;
 
 export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Notify }) {
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [deleted,setDeleted]=useState(false),[deleting,setDeleting]=useState<FgRow|null>(null);
   const [months, setMonths] = useState<FgMonth[]>([]), [allRows, setAllRows] = useState<FgRow[]>([]);
   const [dateFrom,setDateFrom]=useState(""),[dateTo,setDateTo]=useState(""),[dateRange,setDateRange]=useState<FgDateRange|null>(null),[dateError,setDateError]=useState("");
   const acrossMonths=!!dateRange;
@@ -27,10 +29,10 @@ export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Not
   const [from, setFrom] = useState(month), [to, setTo] = useState(month), [importOpen, setImportOpen] = useState(false), [staffOpen, setStaffOpen] = useState(false);
   useEffect(() => { const timer = setTimeout(() => { setQuery(search); setPage(1); }, 300); return () => clearTimeout(timer); }, [search]);
   useEffect(() => {
-    let active = true; setLoading(true); setError("");
-    fgTrackingListRows(actor,month,acrossMonths).then((data) => { if (active) setAllRows(data); }).catch((reason) => { if (active) setError(message(reason)); }).finally(() => { if (active) setLoading(false); });
+    let active = true; setLoading(true); setError("");setAllRows([]);
+    fgTrackingListRows(actor,month,acrossMonths,deleted).then((data) => { if (active) setAllRows(data); }).catch((reason) => { if (active) setError(message(reason)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [actor, month, acrossMonths, revision]);
+  }, [actor, month, acrossMonths, revision,deleted]);
   const filteredRows=useMemo(()=>fgFilterTrackingRows(allRows,month,dateRange,query),[allRows,month,dateRange,query]);
   const count=filteredRows.length,rows=filteredRows.slice((page-1)*50,page*50);
   useEffect(()=>{setPage(current=>Math.min(current,Math.max(1,Math.ceil(count/50))));},[count]);
@@ -55,7 +57,7 @@ export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Not
     </div>
     <section className="panel fg-panel">
       <div className="fg-toolbar"><div className="fg-month-nav"><Button size="sm" aria-label="Previous month" onClick={() => stepMonth(-1)}><ChevronLeft size={16} /></Button><CalendarDays size={17} /><input aria-label="Tracking month" type="month" min="2000-01" max="2199-12" value={month} onChange={(event) => chooseMonth(event.target.value)} /><Button size="sm" aria-label="Next month" onClick={() => stepMonth(1)}><ChevronRight size={16} /></Button></div>
-        <label className="fg-search"><Search size={16} /><input aria-label="Search finished goods" placeholder="Search batch or product…" value={search} onChange={(event) => setSearch(event.target.value)} /></label><Button size="sm" onClick={refresh} disabled={loading} aria-label="Refresh tracking list"><RefreshCw size={16} /></Button>
+        {fgCanDelete(actor)&&<select aria-label="Tracking list" value={deleted?"deleted":"active"} onChange={event=>{setDeleted(event.target.value==="deleted");setPage(1);}}><option value="active">Active</option><option value="deleted">Deleted</option></select>}<label className="fg-search"><Search size={16} /><input aria-label="Search finished goods" placeholder="Search batch or product…" value={search} onChange={(event) => setSearch(event.target.value)} /></label><Button size="sm" onClick={refresh} disabled={loading} aria-label="Refresh tracking list"><RefreshCw size={16} /></Button>
       </div>
       <form className="fg-date-filter" onSubmit={event=>{event.preventDefault();try{setDateRange({...validateFgDateRange({from:dateFrom,to:dateTo})});setDateError("");setPage(1);}catch(reason){setDateError(message(reason));}}}>
         <label>Testing date from<input aria-label="Testing date from" type="date" min="2000-01-01" max="2199-12-31" required value={dateFrom} onChange={event=>setDateFrom(event.target.value)}/></label>
@@ -64,17 +66,18 @@ export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Not
         <span>Search dates across all monthly lists. Latest testing dates appear on page 1; undated batches appear last.</span>
       </form>
       {dateError&&<div className="callout danger" role="alert">{dateError}</div>}
-      <div className="fg-context"><span><strong>{dateRange?`${dateRange.from.split("-").reverse().join("/")} to ${dateRange.to.split("-").reverse().join("/")}`:monthLabel(month)}</strong> · {count.toLocaleString()} {query||dateRange ? "matching " : ""}batches · Latest testing date first</span><span>{editable.length ? `You can edit: ${editable.map((section) => section.label).join(", ")}` : "Read-only access"}</span></div>
+      <div className="fg-context"><span><strong>{dateRange?`${dateRange.from.split("-").reverse().join("/")} to ${dateRange.to.split("-").reverse().join("/")}`:monthLabel(month)}</strong> · {count.toLocaleString()} {query||dateRange ? "matching " : ""}{deleted?"deleted batches":"batches"} · Latest testing date first</span><span>{editable.length ? `You can edit: ${editable.map((section) => section.label).join(", ")}` : "Read-only access"}</span></div>
       <div className="fg-cutoff">Micro sample cut-off: 3pm. Samples received after 3pm are tested on the next working day.</div>
-      {error ? <div className="callout danger" role="alert">{error}<Button size="sm" onClick={refresh}>Retry</Button></div> : loading ? <div className="fg-loading" role="status">Loading {dateRange?"date range":"monthly tracking list"}…</div> : !rows.length ? <Empty title={query||dateRange ? "No matching batches" : "No batches in this month"} description={query||dateRange ? "Try another date range, batch number or product name." : "Choose any month, including next year. New batches are saved in that month's list."} /> : <div className="fg-grid-scroll">
+      {error ? <div className="callout danger" role="alert">{error}<Button size="sm" onClick={refresh}>Retry</Button></div> : loading ? <div className="fg-loading" role="status">Loading {dateRange?"date range":"monthly tracking list"}…</div> : !rows.length ? <Empty title={deleted?"No deleted batches":query||dateRange ? "No matching batches" : "No batches in this month"} description={query||dateRange ? "Try another date range, batch number or product name." : "Choose any month, including next year. New batches are saved in that month's list."} /> : <div className="fg-grid-scroll">
         <table className="fg-table"><thead><tr className="fg-owner-row">{fgSections.map((section) => <th key={section.id} colSpan={section.to - section.from + 1} className={`fg-band-${section.tone}`}><strong>{section.label}</strong><span>{staff.length ? staff.filter(person => person.active && person.sections.includes(section.id)).map(person => person.name).join(", ") || "No editors assigned" : section.owners}</span></th>)}</tr>
           <tr>{fgColumns.map((column, index) => <th key={column} className={index === 0 ? "fg-batch-column" : ""}>{column}</th>)}</tr></thead>
           <tbody>{rows.map((row) => <tr key={row.id}>{row.cells.map((value, index) => <td key={index} className={`${index === 0 ? "fg-batch-column" : ""} ${index === 4 ? "fg-product-column" : ""}`}>
-            {index === 0 ? <button className="fg-open-row" onClick={() => setEditor(row)} aria-label={`View batch ${fgCellText(value)}`}><strong>{fgCellText(value) || "Unnamed batch"}</strong><Eye size={13} /></button> : [5, 6, 7, 8, 10, 11, 12, 13, 14, 16].includes(index) && fgCellText(value) ? <span className={`fg-value ${/^(Y\.?|Pass|D)$/i.test(fgCellText(value)) ? "fg-value-positive" : /^(N|Fail)$/i.test(fgCellText(value)) ? "fg-value-negative" : ""}`}>{fgCellText(value)}</span> : fgCellText(value) || <span className="fg-blank">—</span>}
+            {index === 0 ? <div>{deleted?<strong>{fgCellText(value)||"Unnamed batch"}</strong>:<button className="fg-open-row" onClick={() => setEditor(row)} aria-label={`View batch ${fgCellText(value)}`}><strong>{fgCellText(value) || "Unnamed batch"}</strong><Eye size={13} /></button>}{fgCanDelete(actor)&&<Button size="sm" variant={deleted?"secondary":"danger"} onClick={()=>setDeleting(row)} aria-label={`${deleted?"Restore":"Delete"} batch ${fgCellText(value)}`}>{deleted?"Restore":"Delete"}</Button>}</div> : [5, 6, 7, 8, 10, 11, 12, 13, 14, 16].includes(index) && fgCellText(value) ? <span className={`fg-value ${/^(Y\.?|Pass|D)$/i.test(fgCellText(value)) ? "fg-value-positive" : /^(N|Fail)$/i.test(fgCellText(value)) ? "fg-value-negative" : ""}`}>{fgCellText(value)}</span> : fgCellText(value) || <span className="fg-blank">—</span>}
           </td>)}</tr>)}</tbody></table>
       </div>}
       <div className="fg-pagination"><span>{count ? `${(page - 1) * 50 + 1}–${Math.min(page * 50, count)} of ${count.toLocaleString()}` : "0 batches"}</span><div className="actions"><Button size="sm" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page} of {Math.max(1, Math.ceil(count / 50))}</span><Button size="sm" disabled={page * 50 >= count || loading} onClick={() => setPage(page + 1)}>Next</Button></div></div>
     </section>
+    {deleting&&<RecordDeletion label={`${monthLabel(deleting.month)} · Batch ${fgCellText(deleting.cells[0])||'Unnamed batch'} · ${fgCellText(deleting.cells[4])}`} restore={!!deleting.deleted_at} close={()=>setDeleting(null)} submit={async reason=>{const restore=!!deleting.deleted_at;await fgRequest(actor,restore?'restore':'delete',{}, {id:deleting.id,expectedVersion:deleting.version,reason});setDeleting(null);refresh();notify(restore?'Tracking record restored.':'Tracking record moved to Deleted.');}}/>}
     {editor && <FgEditor key={editor === "new" ? `new-${month}` : `${editor.id}-${editor.version}`} row={editor === "new" ? undefined : editor} month={editor==="new"?month:editor.month} actor={actor} close={() => setEditor(null)} saved={() => { setEditor(null); refresh(); notify("Finished Goods tracking saved."); }} />}
     <Modal open={exportOpen} onOpenChange={(open) => { if (!downloading) setExportOpen(open); }} title="Download approval tracking list" description="Choose an inclusive month range. Each month is a separate Excel worksheet in the original layout.">
       <div className="fg-form-grid"><Field label="From month"><input type="month" value={from} onChange={(event) => setFrom(event.target.value)} required /></Field><Field label="To month"><input type="month" value={to} min={from} onChange={(event) => setTo(event.target.value)} required /></Field></div>

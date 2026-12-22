@@ -287,6 +287,125 @@ export async function checkRmInspectionDatabase(db: PGlite) {
     () => rpc("rm_read_report", other, directRecord),
     /outside your access/,
   );
+  const coaRecord = crypto.randomUUID();
+  await db.query(
+    "insert into rm_records(id,analysis_no,received_date,material_id,supplier_id,business_plant,plant_id,data,created_by)values($1,'SYN-COA-003','2026-12-21',$2,$3,'A','A',$4,$5)",
+    [
+      coaRecord,
+      material,
+      supplier,
+      JSON.stringify({
+        ...draft,
+        deliveryOrder: "SYN-COA-DO",
+        lotNumber: "SYN-COA-LOT",
+      }),
+      farez,
+    ],
+  );
+  const coaInput = {
+    reviewed: true,
+    details: {
+      materialName: "Synthetic extracted material",
+      supplierName: "Synthetic report supplier",
+      manufacturer: "Synthetic COA manufacturer",
+      itemCode: "00125",
+      category: "",
+      precautions: "Store dry",
+    },
+    parameters: [parameter],
+    source: {
+      path: `A/rm-${coaRecord}/${crypto.randomUUID()}`,
+      name: "Synthetic supplier COA.pdf",
+      mime: "application/pdf",
+      size: 100,
+      fileHash: "a".repeat(64),
+      method: "PDF text",
+      reviewedBy: "FORGED",
+    },
+  };
+  const createCoa = async (actor: string, input: unknown) =>
+    (
+      await db.query<{ v: any }>(
+        "select public.rm_create_coa_template($1,$2,$3) v",
+        [actor, coaRecord, JSON.stringify(input)],
+      )
+    ).rows[0].v;
+  await assert.rejects(() => createCoa(other, coaInput), /outside your access/);
+  await assert.rejects(
+    () => createCoa(farez, { ...coaInput, reviewed: false }),
+    /Review the extracted/,
+  );
+  await assert.rejects(
+    () =>
+      createCoa(farez, {
+        ...coaInput,
+        source: {
+          ...coaInput.source,
+          path: `C/rm-${coaRecord}/${crypto.randomUUID()}`,
+        },
+      }),
+    /original supplier COA/,
+  );
+  await assert.rejects(
+    () =>
+      createCoa(farez, {
+        ...coaInput,
+        parameters: [{ ...parameter, result: "8.3" }],
+      }),
+    /batch results/,
+  );
+  const imported = await createCoa(farez, coaInput),
+    repeated = await createCoa(farez, coaInput);
+  assert.equal(imported.id, repeated.id);
+  assert.equal(imported.status, "Template");
+  assert.equal(imported.material_id, material);
+  assert.equal(imported.supplier_id, supplier);
+  assert.equal(imported.approved_by, null);
+  assert.equal(imported.data.parameters[0].min, 8);
+  assert.equal(imported.data.exportBaseParameterCount, 1);
+  assert.equal(imported.data.coaSource.reviewedBy, "Synthetic incoming");
+  assert(!("result" in imported.data.parameters[0]));
+  const prepared = await rpc("rm_save_report", farez, {
+    ...change,
+    recordId: coaRecord,
+    specificationId: imported.id,
+    operation: "save",
+  });
+  assert.equal(
+    prepared.specification.data.coaSource.name,
+    "Synthetic supplier COA.pdf",
+  );
+  const wrongMaterial = crypto.randomUUID(),
+    wrongRecord = crypto.randomUUID();
+  await db.query(
+    "insert into rm_materials(id,code,name,default_supplier_id,uom)values($1,'SYN-WRONG-COA','Other synthetic material',$2,'kg')",
+    [wrongMaterial, supplier],
+  );
+  await db.query(
+    "insert into rm_records(id,analysis_no,received_date,material_id,supplier_id,business_plant,plant_id,data,created_by)values($1,'SYN-WRONG-COA','2026-12-21',$2,$3,'A','A',$4,$5)",
+    [wrongRecord, wrongMaterial, supplier, JSON.stringify(draft), farez],
+  );
+  await assert.rejects(
+    () =>
+      rpc("rm_save_report", farez, {
+        ...change,
+        recordId: wrongRecord,
+        specificationId: imported.id,
+        operation: "save",
+      }),
+    /supplied material report template/,
+  );
+  await db.query("insert into user_permissions values($1,'register',false)", [
+    farez,
+  ]);
+  await assert.rejects(() => createCoa(farez, coaInput), /restricted/);
+  await db.query(
+    "delete from user_permissions where user_id=$1 and permission='register'",
+    [farez],
+  );
+  console.log(
+    "PASS: Farez creates scoped, reusable supplier COA templates without manager approval; source identity, deduplication, reviewed limits, rejected batch results, plant boundaries and revoked access are enforced.",
+  );
   await db.exec("reset role");
   await db.exec("set role authenticated");
   await assert.rejects(
@@ -297,6 +416,7 @@ export async function checkRmInspectionDatabase(db: PGlite) {
     () => rpc("rm_save_report", farez, change),
     /permission denied/,
   );
+  await assert.rejects(() => createCoa(farez, coaInput), /permission denied/);
   await db.exec("reset role");
   console.log(
     "PASS: supplied G33-05 templates save, download and release without manager approval; repeated materials reuse the selected template, while plant/release permissions, conformity, COA, stale edits and original snapshots remain enforced.",
