@@ -3,16 +3,26 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ExcelJS from "exceljs";
 import { applyFgChanges, fgMonthsBetween, validateFgCells } from "../src/lib/fg-domain";
-import { fgCanEdit, fgStaffSeed, type FgRow } from "../src/lib/fg-model";
+import { fgCanEdit, fgIntakeFieldColumns, fgMicroTestColumns, fgNewCells, fgStaffSeed, type FgRow } from "../src/lib/fg-model";
 import { createFgWorkbook, parseFgWorkbook } from "../src/lib/fg-workbook";
 import { visibleState } from "../src/lib/engine";
 import { emptyState, type Actor } from "../src/lib/model";
+import { fgEditorGroups } from "../src/lib/fg-editor-layout";
 
 const person = (id: string): Actor => {
   const staff = fgStaffSeed.find((item) => item.staff_id === id)!;
   return { id, name: staff.name, role: "Finished Goods", plants: [], finishedGoods: { staffId: id, department: staff.department, sections: staff.sections } };
 };
 const batch = (): FgRow => { const cells = Array(19).fill(""); cells[0] = "FG-TEST-001"; cells[4] = "Synthetic test product"; return { id: "test-row", month: "2026-12", sequence: 1, version: 1, cells }; };
+
+test("Requested layout groups every field once and moves mixing into Approval checks", () => {
+  assert.equal(fgEditorGroups[0].label, "Batch details & testing");
+  assert.deepEqual(fgIntakeFieldColumns, [[0,2,3,9,4], [5,6,7,8]]);
+  assert.deepEqual(fgEditorGroups.find(section => section.id === "checks")?.columns, [1,10,11,12,13]);
+  assert.deepEqual(fgEditorGroups.flatMap(section => [...section.columns]).sort((a,b) => a-b), Array.from({length:19},(_,index)=>index));
+  assert(!fgCanEdit(person("sabrina"), 1));
+  assert(fgCanEdit(person("rapidah"), 1));
+});
 
 test("Finished Goods grants follow every named workbook ownership band", () => {
   for (const id of ["sabrina", "dee"]) { assert(fgCanEdit(person(id), 9)); assert(!fgCanEdit(person(id), 10)); }
@@ -79,4 +89,31 @@ test("Original-layout month export preserves duplicates, dates, headers and year
   assert.equal(copy.getWorksheet("JAN 2027")!.getCell("B10").value, null);
   const parsed = await parseFgWorkbook(await exported.xlsx.writeBuffer(), "tracking.xlsx", 2026);
   assert.equal(parsed.length, 1); assert.equal(parsed[0].rows.length, 2); assert.equal(parsed[0].rows[1].cells[4], "Duplicate batch kept separately");
+});
+
+test("Microbiology tests default to dash and require a Celsis result", () => {
+  const fresh = applyFgChanges(batch(), person("sabrina"), { 0: "NEW-BATCH", 4: "New product" }, "", true);
+  assert.deepEqual(fresh.slice(5,9), ["-", "-", "-", "-"]);
+  assert.deepEqual(fgNewCells().slice(5,9), fresh.slice(5,9));
+  for (const pending of ["", "-", "—", null]) {
+    const row = batch(); row.cells[5] = pending;
+    for (const test of fgMicroTestColumns) assert.throws(() => applyFgChanges(row, person("sabrina"), { [test]: "Pass" }, "Test result"), /Choose a Celsis result/);
+  }
+  for (const result of ["Pass", "Fail", "NA"]) {
+    const next = applyFgChanges(batch(), person("sabrina"), { 8: "NA", 7: "Fail", 6: "Pass", 5: result }, "Testing completed");
+    assert.deepEqual(next.slice(5,9), [result, "Pass", "Fail", "NA"]);
+  }
+  assert.throws(() => applyFgChanges(batch(), person("sabrina"), { 0: "NEW", 4: "Product", 6: "Pass" }, "", true), /Choose a Celsis result/);
+});
+test("Clearing Celsis resets dependent tests and preserves release safeguards", () => {
+  const row = batch(); row.cells.splice(5,4,"Pass","Pass","NA","Fail");
+  const next = applyFgChanges(row, person("sabrina"), { 5: "-" }, "Reset testing");
+  assert.deepEqual(next.slice(5,9), ["-", "-", "-", "-"]);
+  assert.deepEqual(row.cells.slice(5,9), ["Pass", "Pass", "NA", "Fail"]);
+  row.cells[14] = "Y";
+  assert.throws(() => applyFgChanges(row, person("sabrina"), { 5: "-" }, "Reset testing"), /reopened/);
+  assert.deepEqual(applyFgChanges(row, person("kj"), { 5: "-", 14: "N" }, "Reopen and reset").slice(5,9), ["-", "-", "-", "-"]);
+  row.cells[5] = "";
+  assert.throws(() => applyFgChanges(row, person("sabrina"), { 5: "-" }, "Reset legacy testing"), /reopened/);
+  assert.equal(applyFgChanges(row, person("ira"), { 16: "ND" }, "Warehouse update")[6], "Pass");
 });

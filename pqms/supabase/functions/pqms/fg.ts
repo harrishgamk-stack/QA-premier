@@ -35,6 +35,10 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
   if (!actor.finishedGoods && !["Administrator", "QA Manager", "Plant Manager"].includes(actor.role)) return respond({ error: "Your account has no Finished Goods access." }, 403);
   const url = new URL(req.url), action = url.searchParams.get("action") || "list";
   if (req.method === "GET") {
+    if (action === "products") {
+      const { data, error } = await db.rpc("fg_product_names");
+      fail(error); return respond({ products: data || [] });
+    }
     if (action === "staff") {
       const { data, error } = await db.from("fg_staff").select("staff_id,name,email,department,sections,active,user_id").order("staff_id");
       fail(error);

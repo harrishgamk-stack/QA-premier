@@ -2,6 +2,7 @@ import type { Actor } from "./model";
 import { backendError, isLive, supabase } from "./repository";
 import { applyFgChanges, validFgMonth } from "./fg-domain";
 import { fgCanDelete, fgStaffSeed, type FgRow, type FgStaff, type FgMonth, type FgAudit } from "./fg-model";
+import { fgProductNames } from './fg-products';
 import { validateDeletionRequest } from './record-deletion';
 
 const demoKey = "premier-fg-tracking-demo-v1";
@@ -36,6 +37,7 @@ export async function fgRequest<T>(actor: Actor, action: string, parameters: Rec
   const state = readDemo();
   let value: unknown;
   if (action === "staff") value = { staff: fgStaffSeed.map((person) => ({ ...person, account_ready: false })) as FgStaff[] };
+  else if (action === "products") value = { products: fgProductNames(state.rows.filter(row => !row.deleted_at).map(row => row.cells[4])) };
   else if (action === "months") value = { months: state.months.map((month) => ({ ...month, count: state.rows.filter((row) => row.month === month.month&&!row.deleted_at).length })) };
   else if (action === "audit") value = { audit: state.audit.filter((entry) => entry.row_id === parameters.id) };
   else if (action === "list" || action === "export") {

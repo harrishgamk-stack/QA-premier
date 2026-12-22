@@ -1,20 +1,4 @@
 .fg-page { max-width: 100%; min-width: 0; }
-.fg-section-title { flex-wrap: wrap; gap: 12px; }
-.fg-other-results { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; cursor: pointer; }
-.fg-other-results input { width: 15px; height: 15px; margin: 0; accent-color: var(--green); }
-.fg-result-guidance { padding: 12px 16px 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
-.fg-result-warning { color: var(--ink); margin: 8px 0 0; font-weight: 600; }
-.fg-entry-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-areas: "batch results" "checks results" "release results" "warehouse results"; gap: 18px; align-items: start; margin-bottom: 18px; }
-.fg-entry-layout > .fg-editor-section { min-width: 0; margin-bottom: 0; }
-.fg-editor-batch { grid-area: batch; }
-.fg-editor-results { grid-area: results; }
-.fg-editor-checks { grid-area: checks; }
-.fg-editor-release { grid-area: release; }
-.fg-editor-warehouse { grid-area: warehouse; }
-.fg-editor-results .fg-form-grid { grid-template-columns: 1fr; }
-.fg-editor-checks .field:first-child { grid-column: 1 / -1; }
-.fg-section-title h3 { margin: 0; font-size: 14px; font-weight: 600; }
-@media(max-width: 760px) { .fg-entry-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "batch" "results" "checks" "release" "warehouse"; } }
 .fg-heading { gap: 20px; align-items: flex-start; }
 .fg-heading h1 { margin-top: 6px; }
 .fg-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 590px; }
@@ -60,6 +44,19 @@
 .fg-section-title small { display: block; font-size: 11px; margin-top: 3px; }
 .fg-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; padding: 16px; }
 .fg-form-grid .field { min-width: 0; margin-bottom: 0; }
+.fg-field-column { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.fg-field-column .fg-note { margin: 0; }
+.fg-product-field > label { font-size: 12px; color: var(--muted); }
+.fg-product-field > small { font-size: 11px; line-height: 1.5; color: var(--muted); }
+.fg-product-picker { position: relative; }
+.fg-product-picker input { padding-right: 32px; }
+.fg-product-toggle { position: absolute; top: 0; right: 0; height: 100%; width: 30px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.fg-product-options { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 10; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 6px; background: #fff; box-shadow: 0 6px 18px #0002; }
+.fg-product-options button { display: block; width: 100%; border: 0; padding: 10px 12px; text-align: left; background: transparent; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
+.fg-product-options button[aria-selected="true"], .fg-product-options button:hover { background: #e3f2fa; }
+.fg-product-options p { padding: 10px 12px; margin: 0; color: var(--muted); font-size: 12px; }
+[data-theme="dark"] .fg-product-options { background: #142438; }
+[data-theme="dark"] .fg-product-options button[aria-selected="true"], [data-theme="dark"] .fg-product-options button:hover { background: #203e57; }
 .fg-form-grid input, .fg-form-grid select { max-width: 100%; width: 100%; }
 .fg-form-grid input[readonly], .fg-form-grid select:disabled { opacity: .65; cursor: default; background: #f2f4f7; }
 .fg-note { display: flex; align-items: flex-start; gap: 7px; color: var(--muted); font-size: 12px; margin: 14px 0; line-height: 1.6; }

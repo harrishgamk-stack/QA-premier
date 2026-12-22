@@ -72,8 +72,20 @@ export function fgCellText(value: FgCell | undefined): string {
 }
 export function fgCanEdit(actor: Actor, column: number) {
   if (actor.role === "Incoming Materials") return false;
+  if (column === 1) return !!actor.finishedGoods?.sections.includes("checks");
   return fgSections.some((section) => column >= section.from && column <= section.to && actor.finishedGoods?.sections.includes(section.id));
 }
 export function fgCanDelete(actor: Actor) {
   return actor.role !== 'Incoming Materials' && (actor.role === 'Administrator' || !!(actor.finishedGoods?.sections.includes('intake') && actor.finishedGoods.sections.includes('release')));
+}
+
+export const fgIntakeFieldColumns = [[0, 2, 3, 9, 4], [5, 6, 7, 8]];
+export const fgMicroTestColumns = [6, 7, 8] as const;
+export function fgCelsisPending(value: FgCell | undefined) {
+  return ["", "-", "—"].includes(fgCellText(value).trim());
+}
+export function fgNewCells(): FgCell[] {
+  const cells: FgCell[] = Array(19).fill("");
+  for (const column of [5, ...fgMicroTestColumns]) cells[column] = "-";
+  return cells;
 }

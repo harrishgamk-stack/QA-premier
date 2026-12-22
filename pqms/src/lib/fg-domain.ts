@@ -1,5 +1,5 @@
 import type { Actor } from "./model";
-import { fgCanEdit, type FgCell, type FgRow } from "./fg-model";
+import { fgCanEdit, fgCelsisPending, fgMicroTestColumns, fgNewCells, type FgCell, type FgRow } from "./fg-model";
 
 export function validFgMonth(value: unknown): string {
   if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || Number(value.slice(0, 4)) < 2000 || Number(value.slice(0, 4)) > 2199) throw new Error("Choose a valid year and month.");
@@ -31,7 +31,7 @@ export function validateFgCells(cells: unknown): FgCell[] {
 export function applyFgChanges(row: FgRow, actor: Actor, changes: unknown, reason: unknown, creating = false): FgCell[] {
   if (!actor.finishedGoods || !changes || typeof changes !== "object" || Array.isArray(changes)) throw new Error("Your account has no tracking edit access.");
   if (!creating && (typeof reason !== "string" || !reason.trim() || reason.length > 2000)) throw new Error("Enter a reason for this change.");
-  const next = [...row.cells];
+  const next = creating ? fgNewCells() : [...row.cells];
   const entries = Object.entries(changes);
   if (!entries.length) throw new Error("There are no changes to save.");
   for (const [key, value] of entries) {
@@ -42,7 +42,11 @@ export function applyFgChanges(row: FgRow, actor: Actor, changes: unknown, reaso
     if (column >= 10 && column <= 14 && !["", "Y", "N", "NA"].includes(String(next[column] ?? ""))) throw new Error("Approval fields accept Y, N or NA.");
     if (column === 16 && !["", "D", "ND", "P"].includes(String(next[column] ?? ""))) throw new Error("Warehouse status accepts D, ND or P.");
   }
-  const upstreamChanged = entries.some(([key, value]) => Number(key) < 14 && JSON.stringify(value) !== JSON.stringify(row.cells[Number(key)]));
+  if ((creating || entries.some(([key]) => [5, ...fgMicroTestColumns].includes(Number(key)))) && fgCelsisPending(next[5])) {
+    if (entries.some(([key, value]) => fgMicroTestColumns.some(column => column === Number(key)) && !fgCelsisPending(value as FgCell))) throw new Error("Choose a Celsis result before editing the microbiology tests.");
+    for (const column of fgMicroTestColumns) next[column] = "-";
+  }
+  const upstreamChanged = next.some((value, column) => column < 14 && JSON.stringify(value) !== JSON.stringify(row.cells[column]));
   if (String(row.cells[14]).trim().replace(/\.$/, "").toUpperCase() === "Y" && upstreamChanged && next[14] === row.cells[14]) throw new Error("QA release must be reopened before changing approved batch details or checks.");
   if (entries.some(([key]) => key === "14")) next[15] = next[14] === "Y" ? actor.name : "";
   if (next[16] === "D" && entries.some(([key]) => key === "16") && String(next[14]).trim().replace(/\.$/, "").toUpperCase() !== "Y") throw new Error("QA release is required before warehouse dispatch.");
