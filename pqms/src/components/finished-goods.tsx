@@ -11,6 +11,7 @@ import { createFgWorkbook, parseFgWorkbook, type FgImportedMonth } from "@/lib/f
 import { isLive } from "@/lib/repository";
 import { Badge, Button, Empty, Field, Modal } from "./ui";
 import { RecordDeletion } from './record-deletion';
+import { fgCanEditResult, fgHasOtherResultChanges, fgIsResultColumn, fgResultRoute } from '@/lib/fg-result-routing';
 
 const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const message = (reason: unknown) => reason instanceof Error ? reason.message : "The operation could not be completed.";
@@ -102,16 +103,19 @@ export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Not
 function FgEditor({ row, month, actor, close, saved }: { row?: FgRow; month: string; actor: Actor; close: () => void; saved: () => void }) {
   const [cells, setCells] = useState<FgCell[]>(row?.cells || Array(19).fill("")), [changes, setChanges] = useState<Record<string, FgCell>>({});
   const [reason, setReason] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [audit, setAudit] = useState<FgAudit[]>([]);
+  const [editOthers,setEditOthers]=useState(false);
+  const route=fgResultRoute(cells[4]),needsOtherResults=fgHasOtherResultChanges(changes,cells[4])&&!editOthers;
   useEffect(() => { if (row) fgRequest<{ audit: FgAudit[] }>(actor, "audit", { id: row.id }).then((data) => setAudit(data.audit)).catch((reason) => setError(message(reason))); }, [actor, row]);
-  const edit = (column: number, value: FgCell) => { setCells((previous) => previous.map((old, index) => index === column ? value : old)); setChanges((previous) => ({ ...previous, [column]: value })); };
+  const edit = (column: number, value: FgCell) => { setCells((previous) => previous.map((old, index) => index === column ? value : old)); setChanges(previous=>{const next={...previous};if(JSON.stringify(value)===JSON.stringify(row?.cells[column]??''))delete next[column];else next[column]=value;return next;}); };
   return <Modal open onOpenChange={(open) => { if (!open && !busy) close(); }} title={row ? `Batch ${fgCellText(row.cells[0])}` : "Add finished goods batch"} description={`${monthLabel(month)} · Only your assigned sections can be changed.`} wide>
     <form onSubmit={async (event) => {
-      event.preventDefault(); if (busy) return; setBusy(true); setError("");
+      event.preventDefault(); if (busy) return; if(needsOtherResults){setError('Tick Edit other results to save changes outside the selected product test, or revert those results.');return;}setBusy(true); setError("");
       try { await fgRequest(actor, row ? "update" : "create", {}, { id: row?.id, month, expectedVersion: row?.version, changes, reason }); saved(); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
     }}>
-      {fgSections.map((section) => <section key={section.id} className="fg-editor-section"><div className={`fg-section-title fg-band-${section.tone}`}><div><strong>{section.label}</strong><small>{section.owners}</small></div>{!actor.finishedGoods?.sections.includes(section.id) && <LockKeyhole size={16} />}</div>
+      {fgSections.map((section) => <section key={section.id} className="fg-editor-section"><div className={`fg-section-title fg-band-${section.tone}`}><div><strong>{section.label}</strong><small>{section.owners}</small></div>{section.id==='intake'&&fgCanEdit(actor,5)&&<label className="fg-other-results"><input type="checkbox" checked={editOthers} disabled={busy} onChange={event=>setEditOthers(event.target.checked)}/>Edit other results</label>}{!actor.finishedGoods?.sections.includes(section.id) && <LockKeyhole size={16} />}</div>
+        {section.id==='intake'&&fgCanEdit(actor,5)&&<div className="fg-result-guidance" role="status">{route.status==='matched'?`Product test: ${route.label}. ${editOthers?'Other result fields are also open within your assigned role.':'Other results are read-only; tick Edit other results when needed.'}`:route.status==='ambiguous'?'More than one test group matches this product. Tick Edit other results to choose the required result fields.':'No product test matched yet. Enter the product name, or tick Edit other results to choose the required result fields.'}{needsOtherResults&&<p className="fg-result-warning">Other result edits are still in this draft. Tick Edit other results to save them, or revert those values.</p>}</div>}
         <div className="fg-form-grid">{fgColumns.slice(section.from, section.to + 1).map((label, offset) => {
-          const column = section.from + offset, allowed = fgCanEdit(actor, column) && column !== 15;
+          const column = section.from + offset, allowed = fgIsResultColumn(column)?fgCanEditResult(actor,column,cells[4],editOthers):fgCanEdit(actor, column) && column !== 15;
           const value = cells[column], options = column >= 10 && column <= 14 ? ["", "Y", "N", "NA"] : column === 16 ? ["", "D", "ND", "P"] : column >= 5 && column <= 8 ? ["", "Pass", "Fail", "NA"] : null;
           const isDate = [3, 9, 17].includes(column) && (value === "" || value === null || typeof value === "object");
           return <Field key={label} label={label}>{column === 15 ? <input readOnly value={changes["14"] === "Y" ? actor.name : "14" in changes ? "" : fgCellText(value)} placeholder="Recorded when QA releases this batch" /> : options ? <select aria-label={label} value={fgCellText(value)} disabled={!allowed || busy} onChange={(event) => edit(column, event.target.value)}>{!options.includes(fgCellText(value)) && <option value={fgCellText(value)}>{fgCellText(value)}</option>}{options.map((option) => <option key={option} value={option}>{option || "—"}</option>)}</select> : <input type={isDate ? "date" : "text"} value={isDate && value && typeof value === "object" ? value.date.slice(0, 10) : fgCellText(value)} readOnly={!allowed} disabled={busy} required={!row && [0, 4].includes(column)} onChange={(event) => edit(column, isDate && event.target.value ? { date: `${event.target.value}T00:00:00.000Z` } : event.target.value)} />}</Field>;

@@ -1,4 +1,9 @@
 .fg-page { max-width: 100%; min-width: 0; }
+.fg-section-title { flex-wrap: wrap; gap: 12px; }
+.fg-other-results { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; cursor: pointer; }
+.fg-other-results input { width: 15px; height: 15px; margin: 0; accent-color: var(--green); }
+.fg-result-guidance { padding: 12px 16px 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.fg-result-warning { color: var(--ink); margin: 8px 0 0; font-weight: 600; }
 .fg-heading { gap: 20px; align-items: flex-start; }
 .fg-heading h1 { margin-top: 6px; }
 .fg-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 590px; }
