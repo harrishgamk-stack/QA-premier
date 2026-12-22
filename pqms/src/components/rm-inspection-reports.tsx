@@ -20,6 +20,7 @@ import {
   type RmInspectionReport,
 } from "@/lib/rm-inspection-domain";
 import { createRmInspectionWorkbook } from "@/lib/rm-inspection-workbook";
+import type { RmFormTemplate } from '@/lib/rm-form-layout';
 import { Badge, Button, Field, Modal, Select } from "./ui";
 import { RmSupplierCoaDialog } from "./rm-supplier-coa";
 const errorText = (e: unknown) =>
@@ -151,7 +152,7 @@ export function RmInspectionReportDialog({
     setBusy(true);
     setError("");
     try {
-      const template = await rmRequest<{ xlsx: string; sheet: string }>(
+      const template = await rmRequest<RmFormTemplate>(
         actor,
         "report-template",
         { id: receipt.id },
