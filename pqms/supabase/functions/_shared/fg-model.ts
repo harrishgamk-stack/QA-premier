@@ -22,6 +22,7 @@ export interface FgRow {
   source_name?: string | null;
   updated_at?: string;
   deleted_at?: string | null;
+  deleted_by_name?: string | null;
 }
 export interface FgMonth {
   month: string;
@@ -76,8 +77,10 @@ export function fgCanEdit(actor: Actor, column: number) {
   return fgSections.some((section) => column >= section.from && column <= section.to && actor.finishedGoods?.sections.includes(section.id));
 }
 export function fgCanDelete(actor: Actor) {
-  return actor.role !== 'Incoming Materials' && (actor.role === 'Administrator' || !!(actor.finishedGoods?.sections.includes('intake') && actor.finishedGoods.sections.includes('release')));
+  return actor.role !== 'Incoming Materials' && (actor.role === 'Administrator' || !!actor.finishedGoods?.sections.some(section => ['intake', 'checks', 'release', 'warehouse'].includes(section)));
 }
+
+export type FgDeletionActivity = Pick<FgAudit, 'id' | 'row_id' | 'month' | 'actor_name' | 'action' | 'reason' | 'created_at' | 'before_cells'>;
 
 export const fgIntakeFieldColumns = [[0, 2, 3, 9, 4], [5, 6, 7, 8]];
 export const fgMicroTestColumns = [6, 7, 8] as const;

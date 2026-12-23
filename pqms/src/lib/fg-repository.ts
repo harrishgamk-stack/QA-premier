@@ -40,18 +40,20 @@ export async function fgRequest<T>(actor: Actor, action: string, parameters: Rec
   else if (action === "products") value = { products: fgProductNames(state.rows.filter(row => !row.deleted_at).map(row => row.cells[4])) };
   else if (action === "months") value = { months: state.months.map((month) => ({ ...month, count: state.rows.filter((row) => row.month === month.month&&!row.deleted_at).length })) };
   else if (action === "audit") value = { audit: state.audit.filter((entry) => entry.row_id === parameters.id) };
+  else if (action === "deletion-activity") value = { events: state.audit.filter(entry => ['Record deleted', 'Record restored'].includes(entry.action)).slice(0, 20) };
   else if (action === "list" || action === "export") {
-    if(parameters.deleted==='true'&&!fgCanDelete(actor))throw new Error('Batch intake and QA release access are required.');
+    if(parameters.deleted==='true'&&!fgCanDelete(actor))throw new Error('Active approval tracking staff access is required.');
     const page = Number(parameters.page || 1), pageSize = action === "export" ? 1000 : 50;
     const rows = state.rows.filter(row=>!!row.deleted_at===(parameters.deleted==='true')).filter((row) => action === "export" ? row.month >= parameters.from && row.month <= parameters.to : row.month === parameters.month).filter((row) => !parameters.search || `${row.cells[0]} ${row.cells[4]}`.toLowerCase().includes(parameters.search.toLowerCase())).sort((a, b) => a.month.localeCompare(b.month) || a.sequence - b.sequence);
     value = { rows: rows.slice((page - 1) * pageSize, page * pageSize), count: rows.length, page, pageSize };
   } else if(action==='delete'||action==='restore') {
-    if(!fgCanDelete(actor))throw new Error('Batch intake and QA release access are required.');
+    if(!fgCanDelete(actor))throw new Error('Active approval tracking staff access is required.');
     // Demo identifiers are local; live requests use strict UUID validation on the server.
     const input=validateDeletionRequest({...body,id:'00000000-0000-4000-8000-000000000000'});
     const row=state.rows.find(row=>row.id===body?.id);
     if(!row||row.version!==input.expectedVersion||!!row.deleted_at===(action==='delete'))throw new Error('This batch changed. Refresh before trying again.');
     row.deleted_at=action==='delete'?new Date().toISOString():null;row.version++;
+    row.deleted_by_name=action==='delete'?actor.name:null;
     state.audit.unshift({id:crypto.randomUUID(),row_id:row.id,month:row.month,actor_name:actor.name,action:action==='delete'?'Record deleted':'Record restored',reason:input.reason,created_at:new Date().toISOString(),before_cells:structuredClone(row.cells),after_cells:structuredClone(row.cells)});
     localStorage.setItem(demoKey,JSON.stringify(state));value={row};
   } else if (action === "create" || action === "update") {

@@ -35,6 +35,10 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
   if (!actor.finishedGoods && !["Administrator", "QA Manager", "Plant Manager"].includes(actor.role)) return respond({ error: "Your account has no Finished Goods access." }, 403);
   const url = new URL(req.url), action = url.searchParams.get("action") || "list";
   if (req.method === "GET") {
+    if (action === "deletion-activity") {
+      const { data, error } = await db.from('fg_tracking_audit').select('id,row_id,month,actor_name,action,reason,created_at,before_cells').in('action', ['Record deleted', 'Record restored']).order('created_at', { ascending: false }).limit(20);
+      fail(error); return respond({ events: data || [] });
+    }
     if (action === "products") {
       const { data, error } = await db.rpc("fg_product_names");
       fail(error); return respond({ products: data || [] });
@@ -63,8 +67,8 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
       fail(error); exportRevision = count;
     }
     const deleted=url.searchParams.get("deleted")==="true";
-    if(deleted&&!fgCanDelete(actor))return respond({error:"Batch intake and QA release access are required to view deleted records."},403);
-    let query = db.from("fg_tracking_rows").select("id,month,sequence,cells,version,source_row,source_name,updated_at,deleted_at", { count: "exact" });
+    if(deleted&&!fgCanDelete(actor))return respond({error:"Active approval tracking staff access is required to view deleted records."},403);
+    let query = db.from("fg_tracking_rows").select("id,month,sequence,cells,version,source_row,source_name,updated_at,deleted_at,deleted_actor:profiles!fg_tracking_rows_deleted_by_fkey(display_name)", { count: "exact" });
     query=deleted?query.not("deleted_at","is",null):query.is("deleted_at",null);
     if (exporting) {
       const from = validFgMonth(url.searchParams.get("from")), to = validFgMonth(url.searchParams.get("to"));
@@ -82,13 +86,13 @@ export async function handleFinishedGoods(req: Request, db: SupabaseClient, acto
       fail(after.error);
       if (after.count !== exportRevision) return respond({ error: "Tracking changed during export. Please download again." }, 409);
     }
-    return respond({ rows: data || [], count: count || 0, page, pageSize: size, revision: exportRevision });
+    return respond({ rows: (data || []).map(({ deleted_actor, ...row }) => ({ ...row, deleted_by_name: (deleted_actor as unknown as { display_name: string } | null)?.display_name || null })), count: count || 0, page, pageSize: size, revision: exportRevision });
   }
   const raw = await req.text();
   if (raw.length > 2_000_000) return respond({ error: "Upload smaller import chunks." }, 413);
   const body = JSON.parse(raw);
   if(action==="delete"||action==="restore") {
-    if(!fgCanDelete(actor))return respond({error:"Batch intake and QA release access are required to delete or restore tracking records."},403);
+    if(!fgCanDelete(actor))return respond({error:"Active approval tracking staff access is required to delete or restore tracking records."},403);
     const input=validateDeletionRequest(body);
     const result=await db.rpc("pqms_set_record_deleted",{p_module:"fg",p_actor:actor.id,p_id:input.id,p_expected:input.expectedVersion,p_deleted:action==="delete",p_reason:input.reason});
     if(result.error?.code==="40001")return respond({error:result.error.message},409);fail(result.error);

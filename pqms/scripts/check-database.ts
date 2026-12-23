@@ -372,7 +372,7 @@ grant usage on schema public,auth,storage to authenticated,anon,service_role;gra
   await db.exec('set role authenticated');
   await assert.rejects(()=>deletion('coa',coaId1,2,true,coaUserId),/permission denied/);
   await db.exec('set role service_role');
-  await assert.rejects(()=>deletion('fg',fgId,3,true,coaUserId),/intake and QA release/);
+  await assert.rejects(()=>deletion('fg',fgId,3,true,coaUserId),/approval tracking staff access/);
   await assert.rejects(()=>deletion('coa',coaId1,2,true,iraId),/access is required/);
   await assert.rejects(()=>deletion('coa',coaId1,2,true,coaUserId,'bad'),/reason/);
   await assert.rejects(()=>deletion('coa',coaId1,1,true,coaUserId),/changed/);
@@ -390,13 +390,27 @@ grant usage on schema public,auth,storage to authenticated,anon,service_role;gra
   await assert.rejects(()=>db.query("select public.fg_write_row($1,'2027-01',$2::jsonb,4,$3,'Attempt deleted edit')",[fgId,JSON.stringify(dispatched),kjId]),/Restore the deleted record/);
   await assert.rejects(()=>deletion('fg',fgId,3,false),/changed/);
   await db.exec('reset role');
-  await db.query("update public.fg_staff set sections=array['intake'] where user_id=$1",[kjId]);
+  await db.query("update public.fg_staff set sections=array[]::text[] where user_id=$1",[kjId]);
   await db.exec('set role service_role');
-  await assert.rejects(()=>deletion('fg',fgId,4,false),/intake and QA release/);
+  await assert.rejects(()=>deletion('fg',fgId,4,false),/approval tracking staff access/);
   await db.exec('reset role');
   await db.query("update public.fg_staff set sections=array['intake','checks','release'] where user_id=$1",[kjId]);
   await db.exec('set role service_role');
   await deletion('fg',fgId,4,false);
+  let staffDeletionVersion=5;
+  for(const section of ['intake','checks','release','warehouse']){
+    await db.exec('reset role');
+    await db.query("update public.fg_staff set sections=array[$2]::text[] where user_id=$1",[kjId,section]);
+    await db.exec('set role service_role');
+    const deletedByStaff=(await deletion('fg',fgId,staffDeletionVersion++,true)).rows[0].row;
+    assert.equal(deletedByStaff.deleted_by,kjId);
+    const namedDeletion=await db.query<{actor_name:string;actor_id:string;reason:string;detail:{after:{deleted_by:string}}}>("select actor_name,actor_id,reason,detail from public.fg_tracking_audit where row_id=$1 and action='Record deleted' order by created_at desc,id desc limit 1",[fgId]);
+    assert.equal(namedDeletion.rows[0].actor_name,'KJ');assert.equal(namedDeletion.rows[0].actor_id,kjId);assert.equal(namedDeletion.rows[0].detail.after.deleted_by,kjId);
+    await deletion('fg',fgId,staffDeletionVersion++,false);
+  }
+  await db.exec('reset role');
+  await db.query("update public.fg_staff set sections=array['intake','checks','release'] where user_id=$1",[kjId]);
+  await db.exec('set role service_role');
   const legacyId=legacyRows.rows[0].id;
   await deletion('fg',legacyId,2,true,fgAdminId);
   const deletedRetry=await db.query<{result:{imported:number;complete:boolean}}>("select public.fg_import_rows($1,'2026-12',$2::jsonb,$3,'synthetic.xlsx','DEC',2) as result",[fgAdminId,JSON.stringify(importFixture),'0'.repeat(64)]);

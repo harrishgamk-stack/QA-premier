@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Download, Eye, LockKeyhole, Plus, RefreshCw, Search, ShieldCheck, Upload, Users } from "lucide-react";
 import type { Actor } from "@/lib/model";
-import { fgCanDelete, fgCanEdit, fgCellText, fgCelsisPending, fgColumns, fgIntakeFieldColumns, fgNewCells, fgSections, type FgAudit, type FgCell, type FgMonth, type FgRow, type FgStaff } from "@/lib/fg-model";
+import { fgCanDelete, fgCanEdit, fgCellText, fgCelsisPending, fgColumns, fgIntakeFieldColumns, fgNewCells, fgSections, type FgAudit, type FgCell, type FgDeletionActivity, type FgMonth, type FgRow, type FgStaff } from "@/lib/fg-model";
 import { fgMonthsBetween } from "@/lib/fg-domain";
 import { fgExportRows, fgRequest, fgTrackingListRows } from "@/lib/fg-repository";
 import { fgFilterTrackingRows, validateFgDateRange, type FgDateRange } from "@/lib/fg-list";
@@ -20,10 +20,13 @@ const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocale
 const message = (reason: unknown) => reason instanceof Error ? reason.message : "The operation could not be completed.";
 type Notify = (message: string, error?: boolean) => void;
 const trackingColumns = fgEditorGroups.flatMap(section => section.columns);
+const deletionMessage = (entry: FgDeletionActivity) => `${entry.actor_name} ${entry.action === 'Record deleted' ? 'deleted' : 'restored'} batch ${fgCellText(entry.before_cells?.[0]) || 'Unnamed batch'}`;
 
 export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Notify }) {
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [deleted,setDeleted]=useState(false),[deleting,setDeleting]=useState<FgRow|null>(null);
+  const [deletionActivity, setDeletionActivity] = useState<FgDeletionActivity[]>([]), [activityError, setActivityError] = useState('');
+  const latestActivity = useRef<string | null>(null);
   const [months, setMonths] = useState<FgMonth[]>([]), [allRows, setAllRows] = useState<FgRow[]>([]);
   const [dateFrom,setDateFrom]=useState(""),[dateTo,setDateTo]=useState(""),[dateRange,setDateRange]=useState<FgDateRange|null>(null),[dateError,setDateError]=useState("");
   const acrossMonths=!!dateRange;
@@ -48,6 +51,25 @@ export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Not
     return () => { active = false; };
   }, [actor, revision]);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  useEffect(() => { latestActivity.current = null; setDeletionActivity([]); }, [actor]);
+  useEffect(() => {
+    let active = true;
+    const load = async (syncRows = false) => {
+      try {
+        const { events } = await fgRequest<{ events: FgDeletionActivity[] }>(actor, 'deletion-activity');
+        if (!active) return;
+        const newest = events[0]?.id || '';
+        if (latestActivity.current !== null && newest && newest !== latestActivity.current) {
+          notify(deletionMessage(events[0]));
+          if (syncRows) refresh();
+        }
+        latestActivity.current = newest; setDeletionActivity(events); setActivityError('');
+      } catch { if (active) setActivityError('Deletion activity is unavailable. Refresh the tracking list to retry.'); }
+    };
+    void load();
+    const timer = setInterval(() => { void load(true); }, 30_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [actor, revision, notify, refresh]);
   const clearDates=()=>{setDateFrom("");setDateTo("");setDateRange(null);setDateError("");setPage(1);};
   const chooseMonth = (value: string) => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) { setMonth(value); clearDates(); } };
   const stepMonth = (step: number) => { const date = new Date(`${month}-01T00:00:00Z`); date.setUTCMonth(date.getUTCMonth() + step); chooseMonth(date.toISOString().slice(0, 7)); };
@@ -60,6 +82,7 @@ export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Not
         {fgCanEdit(actor, 0) && <Button variant="primary" size="sm" onClick={() => setEditor("new")}><Plus size={16} />Add batch</Button>}
       </div>
     </div>
+    {(deletionActivity.length > 0 || activityError) && <details className="fg-deletion-activity"><summary>{deletionActivity.length ? `Deletion activity · ${deletionMessage(deletionActivity[0])}` : 'Deletion activity'}</summary>{activityError && <p role="status">{activityError}</p>}<ul>{deletionActivity.map(entry => <li key={entry.id}><strong>{deletionMessage(entry)}</strong><small>{new Date(entry.created_at).toLocaleString('en-MY')} · {monthLabel(entry.month)} · {fgCellText(entry.before_cells?.[4])}</small><p>{entry.reason}</p></li>)}</ul></details>}
     <section className="panel fg-panel">
       <div className="fg-toolbar"><div className="fg-month-nav"><Button size="sm" aria-label="Previous month" onClick={() => stepMonth(-1)}><ChevronLeft size={16} /></Button><CalendarDays size={17} /><input aria-label="Tracking month" type="month" min="2000-01" max="2199-12" value={month} onChange={(event) => chooseMonth(event.target.value)} /><Button size="sm" aria-label="Next month" onClick={() => stepMonth(1)}><ChevronRight size={16} /></Button></div>
         {fgCanDelete(actor)&&<select aria-label="Tracking list" value={deleted?"deleted":"active"} onChange={event=>{setDeleted(event.target.value==="deleted");setPage(1);}}><option value="active">Active</option><option value="deleted">Deleted</option></select>}<label className="fg-search"><Search size={16} /><input aria-label="Search finished goods" placeholder="Search batch or product…" value={search} onChange={(event) => setSearch(event.target.value)} /></label><Button size="sm" onClick={refresh} disabled={loading} aria-label="Refresh tracking list"><RefreshCw size={16} /></Button>
@@ -77,7 +100,7 @@ export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Not
         <table className="fg-table"><thead><tr className="fg-owner-row">{fgEditorGroups.map((section) => <th key={section.id} colSpan={section.columns.length} className={`fg-band-${section.tone}`}><strong>{section.label}</strong><span>{staff.length ? staff.filter(person => person.active && person.sections.includes(section.id)).map(person => person.name).join(", ") || "No editors assigned" : section.owners}</span></th>)}</tr>
           <tr>{trackingColumns.map(column => <th key={column} className={column === 0 ? "fg-batch-column" : ""}>{fgColumns[column]}</th>)}</tr></thead>
           <tbody>{rows.map((row) => <tr key={row.id}>{trackingColumns.map((index) => { const value = row.cells[index]; return <td key={index} className={`${index === 0 ? "fg-batch-column" : ""} ${index === 4 ? "fg-product-column" : ""}`}>
-            {index === 0 ? <div>{deleted?<strong>{fgCellText(value)||"Unnamed batch"}</strong>:<button className="fg-open-row" onClick={() => setEditor(row)} aria-label={`View batch ${fgCellText(value)}`}><strong>{fgCellText(value) || "Unnamed batch"}</strong><Eye size={13} /></button>}{fgCanDelete(actor)&&<Button size="sm" variant={deleted?"secondary":"danger"} onClick={()=>setDeleting(row)} aria-label={`${deleted?"Restore":"Delete"} batch ${fgCellText(value)}`}>{deleted?"Restore":"Delete"}</Button>}</div> : [5, 6, 7, 8, 10, 11, 12, 13, 14, 16].includes(index) && fgCellText(value) ? <span className={`fg-value ${/^(Y\.?|Pass|D)$/i.test(fgCellText(value)) ? "fg-value-positive" : /^(N|Fail)$/i.test(fgCellText(value)) ? "fg-value-negative" : ""}`}>{fgCellText(value)}</span> : fgCellText(value) || <span className="fg-blank">—</span>}
+            {index === 0 ? <div><button className="fg-open-row" onClick={() => setEditor(row)} aria-label={`View batch ${fgCellText(value)}`}><strong>{fgCellText(value) || "Unnamed batch"}</strong><Eye size={13} /></button>{deleted && <small className="fg-deleted-by">Deleted by {row.deleted_by_name || 'staff recorded in change history'}<br />{row.deleted_at && new Date(row.deleted_at).toLocaleString('en-MY')}</small>}{fgCanDelete(actor)&&<Button size="sm" variant={deleted?"secondary":"danger"} onClick={()=>setDeleting(row)} aria-label={`${deleted?"Restore":"Delete"} batch ${fgCellText(value)}`}>{deleted?"Restore":"Delete"}</Button>}</div> : [5, 6, 7, 8, 10, 11, 12, 13, 14, 16].includes(index) && fgCellText(value) ? <span className={`fg-value ${/^(Y\.?|Pass|D)$/i.test(fgCellText(value)) ? "fg-value-positive" : /^(N|Fail)$/i.test(fgCellText(value)) ? "fg-value-negative" : ""}`}>{fgCellText(value)}</span> : fgCellText(value) || <span className="fg-blank">—</span>}
           </td>; })}</tr>)}</tbody></table>
       </div>}
       <div className="fg-pagination"><span>{count ? `${(page - 1) * 50 + 1}–${Math.min(page * 50, count)} of ${count.toLocaleString()}` : "0 batches"}</span><div className="actions"><Button size="sm" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {page} of {Math.max(1, Math.ceil(count / 50))}</span><Button size="sm" disabled={page * 50 >= count || loading} onClick={() => setPage(page + 1)}>Next</Button></div></div>
@@ -105,6 +128,7 @@ export function FinishedGoodsPage({ actor, notify }: { actor: Actor; notify: Not
 }
 
 function FgEditor({ row, month, actor, close, saved }: { row?: FgRow; month: string; actor: Actor; close: () => void; saved: () => void }) {
+  const isDeleted = !!row?.deleted_at;
   const [cells, setCells] = useState<FgCell[]>(row?.cells || fgNewCells()), [changes, setChanges] = useState<Record<string, FgCell>>({});
   const [editOthers, setEditOthers] = useState(false);
   const route = fgResultRoute(cells[4]), needsOtherResults = !editOthers && fgHasOtherResultChanges(changes, cells[4]);
@@ -128,7 +152,7 @@ function FgEditor({ row, month, actor, close, saved }: { row?: FgRow; month: str
   };
   const renderField = (column: number) => {
     const label = fgColumns[column], value = cells[column];
-    const allowed = fgIsResultColumn(column) ? fgCanEditResult(actor, column, cells[4], editOthers) : fgCanEdit(actor, column) && column !== 15;
+    const allowed = !isDeleted && (fgIsResultColumn(column) ? fgCanEditResult(actor, column, cells[4], editOthers) : fgCanEdit(actor, column) && column !== 15);
     if (column === 4) return <FgProductInput key={column} value={fgCellText(value)} products={products} onChange={value => edit(column, value)} readOnly={!allowed} disabled={busy} required={!row} loading={productsLoading} error={productsError} />;
     const options = column >= 10 && column <= 14 ? ["", "Y", "N", "NA"] : column === 16 ? ["", "D", "ND", "P"] : column >= 5 && column <= 8 ? ["-", "Pass", "Fail", "NA"] : null;
     const text = options && column >= 5 && column <= 8 && fgCelsisPending(value) ? "-" : fgCellText(value);
@@ -136,8 +160,9 @@ function FgEditor({ row, month, actor, close, saved }: { row?: FgRow; month: str
     return <Field key={column} label={label}>{column === 15 ? <input readOnly value={changes["14"] === "Y" ? actor.name : "14" in changes ? "" : fgCellText(value)} placeholder="Recorded when QA releases this batch" /> : options ? <select aria-label={label} value={text} disabled={!allowed || busy} onChange={(event) => edit(column, event.target.value)}>{!options.includes(text) && <option value={text}>{text}</option>}{options.map((option) => <option key={option} value={option}>{option || "—"}</option>)}</select> : <input type={isDate ? "date" : "text"} value={isDate && value && typeof value === "object" ? value.date.slice(0, 10) : fgCellText(value)} readOnly={!allowed} disabled={busy} required={!row && [0, 4].includes(column)} onChange={(event) => edit(column, isDate && event.target.value ? { date: `${event.target.value}T00:00:00.000Z` } : event.target.value)} />}</Field>;
   };
   return <Modal open onOpenChange={(open) => { if (!open && !busy) close(); }} title={row ? `Batch ${fgCellText(row.cells[0])}` : "Add finished goods batch"} description={`${monthLabel(month)} · Only your assigned sections can be changed.`} wide>
+    {isDeleted && <p className="callout">Deleted by {row.deleted_by_name || 'staff recorded in change history'} on {new Date(row.deleted_at!).toLocaleString('en-MY')}. Restore this batch from the Deleted list before editing. The change history records the reason.</p>}
     <form onSubmit={async (event) => {
-      event.preventDefault(); if (busy) return;
+      event.preventDefault(); if (busy || isDeleted) return;
       if (needsOtherResults) { setError('Tick Edit others too to save the other result changes, or revert them.'); return; }
       if (row && !microResultChanged && !otherReason) { setError('Choose a reason for change.'); return; }
       if (row && otherReason && !reason.trim()) { setError('Enter a reason for Others.'); return; }
@@ -146,11 +171,11 @@ function FgEditor({ row, month, actor, close, saved }: { row?: FgRow; month: str
       try { await fgRequest(actor, row ? "update" : "create", {}, { id: row?.id, month, expectedVersion: row?.version, changes, reason: changeReason, editOtherResults: editOthers }); saved(); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
     }}>
       {fgEditorGroups.map((section) => <section key={section.id} className="fg-editor-section"><div className={`fg-section-title fg-band-${section.tone}`}><div><strong>{section.label}</strong><small>{section.owners}</small></div>{!section.columns.some(column => fgCanEdit(actor, column)) && <LockKeyhole size={16} />}</div>
-        <div className="fg-form-grid">{section.id === "intake" ? fgIntakeFieldColumns.map((columns, index) => <div key={index} className="fg-field-column">{index === 1 && fgCanEdit(actor, 5) && <div className="fg-result-controls"><label className="fg-other-results"><input type="checkbox" checked={editOthers} disabled={busy} onChange={event => setEditOthers(event.target.checked)} />Edit others too</label><p className="fg-note" role="status">{route.status === 'matched' ? `${route.label} is selected for this product.` : route.status === 'ambiguous' ? 'Multiple test groups match. Tick Edit others too to choose the results.' : 'Enter a product name, or tick Edit others too to choose the results.'}</p>{needsOtherResults && <p className="fg-result-warning" role="alert">Other result changes are still in this draft. Tick Edit others too to save them, or revert them.</p>}</div>}{columns.map(renderField)}</div>) : section.columns.map(renderField)}</div></section>)}
+        <div className="fg-form-grid">{section.id === "intake" ? fgIntakeFieldColumns.map((columns, index) => <div key={index} className="fg-field-column">{index === 1 && !isDeleted && fgCanEdit(actor, 5) && <div className="fg-result-controls"><label className="fg-other-results"><input type="checkbox" checked={editOthers} disabled={busy} onChange={event => setEditOthers(event.target.checked)} />Edit others too</label><p className="fg-note" role="status">{route.status === 'matched' ? `${route.label} is selected for this product.` : route.status === 'ambiguous' ? 'Multiple test groups match. Tick Edit others too to choose the results.' : 'Enter a product name, or tick Edit others too to choose the results.'}</p>{needsOtherResults && <p className="fg-result-warning" role="alert">Other result changes are still in this draft. Tick Edit others too to save them, or revert them.</p>}</div>}{columns.map(renderField)}</div>) : section.columns.map(renderField)}</div></section>)}
       {row?.source_name && <p className="fg-note">Imported from {row.source_name}, row {row.source_row}. Historical “Approved By” entries are retained as recorded in Excel.</p>}
-      {row && actor.finishedGoods && <fieldset className="fg-change-reason" disabled={busy}><legend>Reason for change</legend><div className="fg-reason-options"><label><input type="checkbox" checked={microResultChanged} onChange={event => setMicroResultChanged(event.target.checked)} />Micro result changed</label><label><input type="checkbox" checked={otherReason} onChange={event => setOtherReason(event.target.checked)} />Others</label></div>{otherReason && <Field label="Reason for Others"><textarea value={reason} maxLength={1950} onChange={event => setReason(event.target.value)} required rows={2} /></Field>}</fieldset>}
+      {row && !isDeleted && actor.finishedGoods && <fieldset className="fg-change-reason" disabled={busy}><legend>Reason for change</legend><div className="fg-reason-options"><label><input type="checkbox" checked={microResultChanged} onChange={event => setMicroResultChanged(event.target.checked)} />Micro result changed</label><label><input type="checkbox" checked={otherReason} onChange={event => setOtherReason(event.target.checked)} />Others</label></div>{otherReason && <Field label="Reason for Others"><textarea value={reason} maxLength={1950} onChange={event => setReason(event.target.value)} required rows={2} /></Field>}</fieldset>}
       {error && <div className="callout danger" role="alert">{error}</div>}
-      <div className="modal-actions"><Button type="button" disabled={busy} onClick={close}>Close</Button>{actor.finishedGoods && <Button variant="primary" disabled={busy || !Object.keys(changes).length}>{busy ? "Saving…" : "Save tracking row"}</Button>}</div>
+      <div className="modal-actions"><Button type="button" disabled={busy} onClick={close}>Close</Button>{!isDeleted && actor.finishedGoods && <Button variant="primary" disabled={busy || !Object.keys(changes).length}>{busy ? "Saving…" : "Save tracking row"}</Button>}</div>
     </form>
     {row && <section className="fg-history"><h3>Change history</h3>{audit.length ? audit.map((entry) => <div key={entry.id}><strong>{entry.actor_name}</strong> · {entry.action}<small>{new Date(entry.created_at).toLocaleString("en-MY")} · {entry.reason}</small>{entry.before_cells && entry.after_cells && <p>{fgColumns.filter((_, index) => JSON.stringify(entry.before_cells?.[index]) !== JSON.stringify(entry.after_cells?.[index])).join(", ")}</p>}</div>) : <p>Workbook source details are preserved above. Changes made here will appear in this history.</p>}</section>}
   </Modal>;
