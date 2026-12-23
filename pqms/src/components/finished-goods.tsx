@@ -109,6 +109,7 @@ function FgEditor({ row, month, actor, close, saved }: { row?: FgRow; month: str
   const [editOthers, setEditOthers] = useState(false);
   const route = fgResultRoute(cells[4]), needsOtherResults = !editOthers && fgHasOtherResultChanges(changes, cells[4]);
   const [reason, setReason] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [audit, setAudit] = useState<FgAudit[]>([]);
+  const [microResultChanged, setMicroResultChanged] = useState(false), [otherReason, setOtherReason] = useState(false);
   const [products, setProducts] = useState<string[]>([]), [productsLoading, setProductsLoading] = useState(true), [productsError, setProductsError] = useState("");
   useEffect(() => {
     let active = true;
@@ -138,13 +139,16 @@ function FgEditor({ row, month, actor, close, saved }: { row?: FgRow; month: str
     <form onSubmit={async (event) => {
       event.preventDefault(); if (busy) return;
       if (needsOtherResults) { setError('Tick Edit others too to save the other result changes, or revert them.'); return; }
+      if (row && !microResultChanged && !otherReason) { setError('Choose a reason for change.'); return; }
+      if (row && otherReason && !reason.trim()) { setError('Enter a reason for Others.'); return; }
+      const changeReason = [microResultChanged ? 'Micro result changed' : '', otherReason ? `Others: ${reason.trim()}` : ''].filter(Boolean).join('; ');
       setBusy(true); setError("");
-      try { await fgRequest(actor, row ? "update" : "create", {}, { id: row?.id, month, expectedVersion: row?.version, changes, reason, editOtherResults: editOthers }); saved(); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
+      try { await fgRequest(actor, row ? "update" : "create", {}, { id: row?.id, month, expectedVersion: row?.version, changes, reason: changeReason, editOtherResults: editOthers }); saved(); } catch (reason) { setError(message(reason)); } finally { setBusy(false); }
     }}>
       {fgEditorGroups.map((section) => <section key={section.id} className="fg-editor-section"><div className={`fg-section-title fg-band-${section.tone}`}><div><strong>{section.label}</strong><small>{section.owners}</small></div>{!section.columns.some(column => fgCanEdit(actor, column)) && <LockKeyhole size={16} />}</div>
         <div className="fg-form-grid">{section.id === "intake" ? fgIntakeFieldColumns.map((columns, index) => <div key={index} className="fg-field-column">{index === 1 && fgCanEdit(actor, 5) && <div className="fg-result-controls"><label className="fg-other-results"><input type="checkbox" checked={editOthers} disabled={busy} onChange={event => setEditOthers(event.target.checked)} />Edit others too</label><p className="fg-note" role="status">{route.status === 'matched' ? `${route.label} is selected for this product.` : route.status === 'ambiguous' ? 'Multiple test groups match. Tick Edit others too to choose the results.' : 'Enter a product name, or tick Edit others too to choose the results.'}</p>{needsOtherResults && <p className="fg-result-warning" role="alert">Other result changes are still in this draft. Tick Edit others too to save them, or revert them.</p>}</div>}{columns.map(renderField)}</div>) : section.columns.map(renderField)}</div></section>)}
       {row?.source_name && <p className="fg-note">Imported from {row.source_name}, row {row.source_row}. Historical “Approved By” entries are retained as recorded in Excel.</p>}
-      {row && actor.finishedGoods && <Field label="Reason for change"><textarea value={reason} maxLength={2000} onChange={(event) => setReason(event.target.value)} required rows={2} /></Field>}
+      {row && actor.finishedGoods && <fieldset className="fg-change-reason" disabled={busy}><legend>Reason for change</legend><div className="fg-reason-options"><label><input type="checkbox" checked={microResultChanged} onChange={event => setMicroResultChanged(event.target.checked)} />Micro result changed</label><label><input type="checkbox" checked={otherReason} onChange={event => setOtherReason(event.target.checked)} />Others</label></div>{otherReason && <Field label="Reason for Others"><textarea value={reason} maxLength={1950} onChange={event => setReason(event.target.value)} required rows={2} /></Field>}</fieldset>}
       {error && <div className="callout danger" role="alert">{error}</div>}
       <div className="modal-actions"><Button type="button" disabled={busy} onClick={close}>Close</Button>{actor.finishedGoods && <Button variant="primary" disabled={busy || !Object.keys(changes).length}>{busy ? "Saving…" : "Save tracking row"}</Button>}</div>
     </form>
