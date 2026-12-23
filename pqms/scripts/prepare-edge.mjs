@@ -4,7 +4,7 @@ for (const file of ["model", "engine", "fg-model", "fg-domain", "access-domain",
   const source = await readFile(`src/lib/${file}.ts`, "utf8");
   await writeFile(
     `supabase/functions/_shared/${file}.ts`,
-    source.replace(/from (["'])\.\/(model|fg-model|fg-domain)\1/g, 'from "./$2.ts"'),
+    source.replace(/from (["'])\.\/(model|fg-model|fg-domain|module-access)\1/g, 'from "./$2.ts"'),
   );
 }
 console.log("Shared domain engine prepared for Supabase Edge deployment.");

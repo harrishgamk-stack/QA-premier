@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 import { execute, visibleState } from "../_shared/engine.ts";
 import { emptyState, type Actor, type State } from "../_shared/model.ts";
-import { isIncomingOnly, canAccessApiModule } from "../_shared/module-access.ts";
+import { isIncomingOnly, canAccessApiModule, hasIncomingMaterialsAccess, incomingMaterialCommands } from "../_shared/module-access.ts";
 import { handleFinishedGoods } from "./fg.ts";
 import { handleUserAccess } from "./access.ts";
 import { handleCoa } from "./coa.ts";
@@ -83,19 +83,26 @@ Deno.serve(async (req) => {
       plants: (grants || []).map((g) => (g.plant_id === "A" ? "Plant A" : "Plant C")),
       canManageUsers: profile.can_manage_users,
     };
+    if(isIncomingOnly(actor)){
+      const grant=await db.from("user_permissions").select("allowed").eq("user_id",user.id).eq("permission","incoming-materials").maybeSingle();
+      if(grant.error)throw new Error("Incoming Materials permissions are unavailable.");
+      actor.incomingMaterials=grant.data?.allowed===true;
+    }
     const requestedModule = new URL(req.url).searchParams.get("module") || "";
-    if (!canAccessApiModule(actor,requestedModule,req.method)) return respond({error:"This account has Incoming materials access only."},403);
+    if (!canAccessApiModule(actor,requestedModule,req.method)) return respond({error:"This account can access only its assigned Raw Materials and Incoming Materials workspaces."},403);
     if (isIncomingOnly(actor)) {
       actor.canManageUsers=false;actor.certificateOfAnalysis=false;
-      if (!requestedModule) return respond({actor,state:emptyState()});
-      return await handleRawMaterials(req,db,actor,respond);
+      if (!requestedModule && !hasIncomingMaterialsAccess(actor)) return respond({actor,state:emptyState()});
+      if(requestedModule==="rm")return await handleRawMaterials(req,db,actor,respond);
     }
+    if(!isIncomingOnly(actor)){
     const { data: fgStaff, error: fgStaffError } = await db.from("fg_staff").select("staff_id,department,sections").eq("user_id", user.id).eq("active", true).maybeSingle();
     if (fgStaffError) throw new Error("Finished Goods repository is unavailable. Apply the database migration.");
     if (fgStaff) actor.finishedGoods = { staffId: fgStaff.staff_id, department: fgStaff.department, sections: fgStaff.sections };
     const { data:coaPermission,error:coaPermissionError }=await db.from("user_permissions").select("allowed").eq("user_id",user.id).eq("permission","coa").maybeSingle();
     if(coaPermissionError)throw new Error("Certificate permissions are unavailable.");
     actor.certificateOfAnalysis=["Administrator","Certificate of Analysis"].includes(actor.role) || coaPermission?.allowed === true;
+    }
     if (new URL(req.url).searchParams.get("module") === "rm") return await handleRawMaterials(req,db,actor,respond);
     if (new URL(req.url).searchParams.get("module") === "coa") return await handleCoa(req, db, actor, respond);
     if (new URL(req.url).searchParams.get("module") === "access") return await handleUserAccess(req, db, actor, respond);
@@ -122,6 +129,7 @@ Deno.serve(async (req) => {
       !Number.isInteger(expectedVersion)
     )
       return respond({ error: "Invalid command envelope." }, 400);
+    if(isIncomingOnly(actor)&&!(incomingMaterialCommands as readonly string[]).includes(command.type))return respond({error:"Only incoming receipt and document operations are allowed."},403);
     if (expectedVersion !== row.version)
       return respond(
         {

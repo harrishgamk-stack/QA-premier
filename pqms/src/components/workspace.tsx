@@ -70,7 +70,7 @@ import { UserAccessPage, ChangePasswordDialog } from "./user-access";
 import { CertificatesPage } from "./certificates";
 import { canUseCoa } from "@/lib/coa-domain";
 import { RawMaterialsWorkspace } from "./raw-material-register";
-import {isRawMaterialsOnly,canAccessWorkspaceModule,roleLabel} from "@/lib/module-access";
+import {isRawMaterialsOnly,isRawMaterialAccount,hasIncomingMaterialsAccess,canAccessWorkspaceModule,roleLabel} from "@/lib/module-access";
 
 const allDemoActors: Actor[] = [...demoActors, ...fgStaffSeed.map((person) => ({ id: `demo-fg-${person.staff_id}`, name: `${person.name} (demo)`, role: "Finished Goods" as const, plants: [], finishedGoods: { staffId: person.staff_id, department: person.department, sections: person.sections } }))];
 
@@ -205,7 +205,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
         if (live) {
           setActor(data.actor);
           setOwnerDemoAvailable(isOwnerDemoAccount(session.user.email));
-          if (isRawMaterialsOnly(data.actor)) setPage("Raw materials");
+          if (isRawMaterialAccount(data.actor)) setPage("Raw materials");
           if (data.actor.role === "Finished Goods") setPage("Approval tracking list");
           if (data.actor.role === "Certificate of Analysis") setPage("Certificate of Analysis");
           actorRef.current = data.actor;
@@ -294,7 +294,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
       setLoading(true);
       setActor(next);
       actorRef.current = next;
-      setPage(isRawMaterialsOnly(next) ? "Raw materials" : next.role === "Finished Goods" ? "Approval tracking list" : "Overview");
+      setPage(isRawMaterialAccount(next) ? "Raw materials" : next.role === "Finished Goods" ? "Approval tracking list" : "Overview");
       await load(next);
     }
   };
@@ -335,10 +335,10 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
       l.status === "Quarantined" ||
       (!l.sap && l.status === "Approved"),
   );
-  const isWarehouse = actor.role === "Warehouse";
+  const isWarehouse = actor.role === "Warehouse" || hasIncomingMaterialsAccess(actor);
   const availableSections = sections.map(section => ({ ...section, items: section.items.filter(([name]) => !canAccessWorkspaceModule(actor,name) ? false : name === "User access" ? canManageAccess(actor) : section.group === "CERTIFICATES" ? isLive && canUseCoa(actor) : ["Finished Goods","Certificate of Analysis"].includes(actor.role) ? section.group === "FINISHED GOODS" && (actor.role === "Finished Goods" || !!actor.finishedGoods) : section.group !== "FINISHED GOODS" || !!actor.finishedGoods || ["Administrator", "QA Manager", "Plant Manager"].includes(actor.role)) })).filter(section => section.items.length);
   const nav = (name: string) => {
-    setPage(isRawMaterialsOnly(actor) ? "Raw materials" : ["Finished Goods","Certificate of Analysis"].includes(actor.role) && !["Approval tracking list","Certificate of Analysis","User access"].includes(name) ? actor.role === "Finished Goods" ? "Approval tracking list" : "Certificate of Analysis" : name);
+    setPage(isRawMaterialAccount(actor) && !canAccessWorkspaceModule(actor,name) ? "Raw materials" : ["Finished Goods","Certificate of Analysis"].includes(actor.role) && !["Approval tracking list","Certificate of Analysis","User access"].includes(name) ? actor.role === "Finished Goods" ? "Approval tracking list" : "Certificate of Analysis" : name);
     setSearch("");
   };
   const queueTitles: Record<string, string> = {
@@ -427,7 +427,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
               <ShieldCheck size={20} />
             </span>
             <strong>Quality at every step</strong>
-            <p>{isRawMaterialsOnly(actor) ? "Raw materials" : "Incoming materials, raw materials & finished goods"}</p>
+            <p>{isRawMaterialAccount(actor) ? hasIncomingMaterialsAccess(actor) ? "Raw materials & incoming materials" : "Raw materials" : "Incoming materials, raw materials & finished goods"}</p>
             <span>
               <span className="tiny-dot" />
               {actor.role === "Finished Goods" ? `${actor.finishedGoods?.department || "Department"} · Finished Goods` : actor.role === "Certificate of Analysis" ? "Certificate of Analysis" : isRawMaterialsOnly(actor) ? roleLabel(actor.role) : "Plant A & Plant C"}

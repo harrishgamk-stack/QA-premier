@@ -57,3 +57,12 @@ test("User access rejects unauthorized managers, self changes, stale edits and i
   assert.throws(() => validateAccessChange(kj, staff, { ...input, deniedCommands: ["grant-admin"] }), /valid operation/);
   assert.throws(() => validateAccessChange(kj, staff, { ...input, reason: "" }), /reason/);
 });
+
+test("Receiving grant is explicit, preserved on unrelated saves and limited to the raw-material role",()=>{
+ const target:AccessUser={...staff,id:"raw-fixture",role:"Incoming Materials",finishedGoods:null,plants:["A"],incomingMaterials:true};
+ const change={...target,reason:"Keep receiving and raw material access"};
+ assert.equal(validateAccessChange(kj,target,{...change,incomingMaterials:undefined}).incomingMaterials,true);
+ assert.equal(validateAccessChange(kj,target,{...change,incomingMaterials:false}).incomingMaterials,false);
+ assert.throws(()=>validateAccessChange(kj,target,{...change,role:"Warehouse"}),/additional permission/);
+ assert.throws(()=>validateAccessChange({...kj,id:target.id},target,change),/own permissions/);
+});

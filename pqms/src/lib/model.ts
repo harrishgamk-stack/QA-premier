@@ -25,6 +25,7 @@ export interface Actor {
   role: Role;
   plants: Plant[];
   canManageUsers?: boolean;
+  incomingMaterials?: boolean;
   certificateOfAnalysis?: boolean;
   finishedGoods?: { staffId: string; department: "QA" | "Warehouse"; sections: ("intake" | "checks" | "release" | "warehouse")[] };
 }

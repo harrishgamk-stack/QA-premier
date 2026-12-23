@@ -1,13 +1,16 @@
 import type { Actor, Role } from "./model";
 
 // Keep the existing database role ID and grants; its job is the dedicated RM workflow.
-export const isRawMaterialsOnly = (actor: Pick<Actor, 'role'>) =>
+export const isRawMaterialAccount = (actor: Pick<Actor, 'role'>) =>
   actor.role === "Incoming Materials";
+export const hasIncomingMaterialsAccess = (actor: Pick<Actor,'role'|'incomingMaterials'>) => isRawMaterialAccount(actor) && actor.incomingMaterials === true;
+export const isRawMaterialsOnly = (actor: Pick<Actor,'role'|'incomingMaterials'>) => isRawMaterialAccount(actor) && !hasIncomingMaterialsAccess(actor);
+export const incomingMaterialCommands = ['register','import','update-receipt','verify','attachment'] as const;
 export const roleLabel = (role: Role) => role === 'Incoming Materials' ? 'Raw Materials' : role;
 // Compatibility for the deployed service and existing authorization callers.
-export const isIncomingOnly = isRawMaterialsOnly;
+export const isIncomingOnly = isRawMaterialAccount;
 export const canAccessWorkspaceModule = (actor: Actor, name: string) =>
-  !isRawMaterialsOnly(actor) || name === "Raw materials";
+  !isRawMaterialAccount(actor) || name === "Raw materials" || (hasIncomingMaterialsAccess(actor) && name === 'Incoming materials');
 export const canAccessApiModule = (
   actor: Actor,
   module: string,
@@ -15,4 +18,4 @@ export const canAccessApiModule = (
 ) =>
   !isIncomingOnly(actor) ||
   module === "rm" ||
-  (module === "" && method === "GET");
+  (module === "" && (method === "GET" || hasIncomingMaterialsAccess(actor)));

@@ -31,6 +31,7 @@ import {
   evaluate,
   measurementSummary,
 } from "@/lib/engine";
+import { hasIncomingMaterialsAccess } from "@/lib/module-access";
 import { isLive, openFile, saveFile } from "@/lib/repository";
 import { exportInspection, type ReportKind } from "@/lib/reports";
 import { Badge, Button, Empty, Field, Modal, Select, StatusBadge } from "./ui";
@@ -200,7 +201,7 @@ function Documents({
     [reason, setReason] = useState("");
   const editable =
     lot.status === "Document verification" &&
-    ["QA Manager", "QA Inspector"].includes(actor.role);
+    (["QA Manager", "QA Inspector"].includes(actor.role)||hasIncomingMaterialsAccess(actor));
   return (
     <>
       <div className="section-title">
@@ -220,7 +221,7 @@ function Documents({
         !["Approved", "Rejected"].includes(lot.status) && (
           <Assignment lot={lot} run={run} />
         )}
-      {actor.role === "Warehouse" && lot.status === "Document verification" && (
+      {(actor.role === "Warehouse"||hasIncomingMaterialsAccess(actor)) && lot.status === "Document verification" && (
         <ReceiptCorrection lot={lot} run={run} />
       )}
       <div className="document-list">
@@ -312,9 +313,9 @@ function Documents({
             · PDF, JPEG, PNG · up to 10 MB
           </p>
         </div>
-        {["QA Manager", "QA Inspector", "Laboratory", "Warehouse"].includes(
+        {(["QA Manager", "QA Inspector", "Laboratory", "Warehouse"].includes(
           actor.role,
-        ) && (
+        ) || hasIncomingMaterialsAccess(actor)) && (
           <label className="btn btn-secondary btn-sm">
             <Upload size={15} />
             Attach file
