@@ -1,3 +1,4 @@
+import { hasIncomingMaterialsAccess, incomingMaterialCommands } from "./module-access.ts";
 import {
   Actor,
   AqlPlan,
@@ -323,7 +324,7 @@ export function execute(
     at = stamp();
   if (!actor?.id || !actor.plants.length)
     throw new Error("An authorized account is required.");
-  if (actor.role === "Incoming Materials" && command.type !== "register-raw-inspection")
+  if (actor.role === "Incoming Materials" && command.type !== "register-raw-inspection" && !(hasIncomingMaterialsAccess(actor) && (incomingMaterialCommands as readonly string[]).includes(command.type)))
     throw new Error("This account has Incoming materials access only.");
   const lot = command.id ? s.lots.find((l) => l.id === command.id) : undefined;
   const entityBefore =
@@ -367,7 +368,7 @@ export function execute(
       break;
     }
     case "register": {
-      requireRole(actor, ["Warehouse"]);
+      requireRole(actor, ["Warehouse", "Incoming Materials"]);
       const next = makeLot(d, actor);
       if (s.lots.some((x) => duplicateKey(x) === duplicateKey(next)))
         throw new Error(
@@ -377,7 +378,7 @@ export function execute(
       break;
     }
     case "update-receipt": {
-      requireRole(actor, ["Warehouse"]);
+      requireRole(actor, ["Warehouse", "Incoming Materials"]);
       const l = needLot();
       if (l.status !== "Document verification")
         throw new Error(
@@ -408,7 +409,7 @@ export function execute(
       break;
     }
     case "import": {
-      requireRole(actor, ["Warehouse"]);
+      requireRole(actor, ["Warehouse", "Incoming Materials"]);
       const rows = d.rows;
       if (!Array.isArray(rows) || !rows.length || rows.length > 2000)
         throw new Error("Import requires 1–2,000 validated rows.");
@@ -433,7 +434,7 @@ export function execute(
       break;
     }
     case "verify": {
-      requireRole(actor, qa);
+      requireRole(actor, [...qa,"Incoming Materials"]);
       const l = needLot();
       if (l.status !== "Document verification")
         throw new Error("Document verification is already completed.");
@@ -997,7 +998,7 @@ export function execute(
       break;
     }
     case "attachment": {
-      requireRole(actor, [...qa, "Laboratory", "Warehouse"]);
+      requireRole(actor, [...qa, "Laboratory", "Warehouse", "Incoming Materials"]);
       const l = needLot();
       if (actor.role === "Laboratory" && l.assigned !== actor.id)
         throw new Error(
@@ -1079,7 +1080,7 @@ export function execute(
 }
 
 export function visibleState(state: State, actor: Actor): State {
-  if (["Finished Goods", "Certificate of Analysis", "Incoming Materials"].includes(actor.role)) return { ...emptyState(), version: state.version };
+  if ((["Finished Goods", "Certificate of Analysis"].includes(actor.role) || actor.role === "Incoming Materials" && !hasIncomingMaterialsAccess(actor))) return { ...emptyState(), version: state.version };
   const s = structuredClone(state);
   s.lots = s.lots.filter(
     (l) =>
@@ -1095,9 +1096,9 @@ export function visibleState(state: State, actor: Actor): State {
       ? ids.has(a.lotId)
       : ["QA Manager", "Administrator"].includes(actor.role),
   );
-  if (actor.role === "Warehouse" || actor.role === "Plant Manager")
+  if (actor.role === "Warehouse" || actor.role === "Plant Manager" || hasIncomingMaterialsAccess(actor))
     s.audit = s.audit.map((a) => ({ ...a, before: null, after: null }));
-  if (actor.role === "Warehouse" || actor.role === "Plant Manager")
+  if (actor.role === "Warehouse" || actor.role === "Plant Manager" || hasIncomingMaterialsAccess(actor))
     for (const l of s.lots)
       for (const a of l.attempts) {
         a.readings = [];

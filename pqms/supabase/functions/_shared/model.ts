@@ -25,6 +25,7 @@ export interface Actor {
   role: Role;
   plants: Plant[];
   canManageUsers?: boolean;
+  incomingMaterials?: boolean;
   certificateOfAnalysis?: boolean;
   finishedGoods?: { staffId: string; department: "QA" | "Warehouse"; sections: ("intake" | "checks" | "release" | "warehouse")[] };
 }
@@ -298,7 +299,7 @@ export const demoActors: Actor[] = roles.map((role, i) => ({
     "Warehouse Officer (demo)",
     "Plant Manager (demo)",
     "System Administrator (demo)",
-    "Incoming Materials (demo)",
+    "Raw Materials (demo)",
   ][i],
   role,
   plants: ["Plant A", "Plant C"],

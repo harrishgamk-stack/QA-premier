@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   canAccessApiModule,
   canAccessWorkspaceModule,
+  isRawMaterialsOnly,
+  roleLabel,
 } from "../src/lib/module-access";
 import { execute, visibleState } from "../src/lib/engine";
 import { seedState } from "../src/lib/seed";
@@ -24,9 +26,13 @@ const incoming: Actor = {
     sections: ["intake", "checks", "release", "warehouse"],
   },
 };
-test("Incoming Materials scope permits only its workspace and API, including when old optional grants exist", () => {
-  assert(canAccessWorkspaceModule(incoming, "Incoming materials"));
+test("Raw-material job opens its separate workspace and API, including when old optional grants exist", () => {
+  assert(isRawMaterialsOnly(incoming));
+  assert.equal(roleLabel(incoming.role), 'Raw Materials');
+  assert.equal(roleLabel('QA Inspector'), 'QA Inspector');
+  assert(canAccessWorkspaceModule(incoming, "Raw materials"));
   for (const module of [
+    "Incoming materials",
     "Overview",
     "Laboratory testing",
     "Approval center",
@@ -54,7 +60,7 @@ test("Incoming Materials scope permits only its workspace and API, including whe
     canAccessApiModule({ ...incoming, role: "Administrator" }, "coa", "GET"),
   );
 });
-test("Incoming-only accounts receive no general quality state and cannot execute outside commands", () => {
+test("Raw-material-only accounts receive no general quality state and cannot execute outside commands", () => {
   const state = seedState(),
     view = visibleState(state, incoming);
   assert.equal(view.lots.length, 0);
@@ -103,4 +109,37 @@ test("Incoming-only accounts receive no general quality state and cannot execute
   assert(lot);
   assert.equal(lot.status, "Document verification");
   assert(lot.documents.every((d) => d.result === "Pending"));
+});
+
+const dual: Actor = {...incoming, incomingMaterials:true, plants:["Plant A"]};
+test("Explicit receiving grant opens both workspaces without widening other module access", () => {
+  assert(!isRawMaterialsOnly(dual));
+  for(const name of ["Raw materials","Incoming materials"]) assert(canAccessWorkspaceModule(dual,name));
+  for(const name of ["Overview","Laboratory testing","Approval center","User access","Certificate of Analysis","Approval tracking list"]) assert(!canAccessWorkspaceModule(dual,name));
+  assert(canAccessApiModule(dual,"","POST"));
+  for(const module of ["coa","fg","access"]) assert(!canAccessApiModule(dual,module,"GET"));
+  assert(!canManageAccess(dual));assert(!canUseCoa(dual));assert(!fgCanEdit(dual,0));
+});
+test("Dual-workspace operator can receive, correct, attach and verify, with plant and QA limits",()=>{
+  const receipt={grn:"SYN-DUAL",line:"1",deliveryOrder:"SYN-DO",code:"RM-1001",name:"Glycerin USP",category:"RM",supplier:"Demo Chem Industries",batch:"SYN-BATCH",quantity:100,uom:"kg",received:"2026-12-09",manufactured:"",expires:"",plant:"Plant A",coa:true,sds:true};
+  let s=seedState();
+  s=execute(s,dual,{type:"register",data:receipt});
+  const id=s.lots.find(l=>l.grn===receipt.grn)!.id;
+  s=execute(s,dual,{type:"update-receipt",id,data:{quantity:120}});
+  assert.equal(s.lots.find(l=>l.id===id)!.quantity,120);
+  s=execute(s,dual,{type:"attachment",id,data:{attachmentId:"fixture-doc",name:"supplier.pdf",mime:"application/pdf",size:100,path:"A/fixture-doc.pdf"}});
+  assert(s.attachments.some(a=>a.id==="fixture-doc"));
+  const lot=s.lots.find(l=>l.id===id)!;
+  s=execute(s,dual,{type:"verify",id,data:{checks:lot.documents.map(d=>({...d,result:"Verified"}))}});
+  assert.notEqual(s.lots.find(l=>l.id===id)!.status,"Document verification");
+  s=execute(s,dual,{type:"import",data:{name:"fixture.csv",rows:[{...receipt,grn:"SYN-IMPORT",batch:"SYN-IMPORT-BATCH"}]}});
+  assert(s.lots.some(l=>l.grn==="SYN-IMPORT"));
+  assert.throws(()=>execute(s,dual,{type:"register",data:{...receipt,grn:"SYN-C",plant:"Plant C"}}),/plant/i);
+  for(const type of ["settings","assign","start","save-results","submit","disposition","warehouse-release","create-spec"])
+    assert.throws(()=>execute(s,dual,{type,id,data:{}}),/Incoming materials access only/);
+  const view=visibleState(s,dual);
+  assert(view.lots.length>0);assert(view.lots.every(l=>l.plant==="Plant A"));
+  assert(view.audit.every(a=>a.before===null&&a.after===null));
+  assert(view.lots.every(l=>l.attempts.every(a=>!a.readings.length&&!a.defects.length)));
+  assert.equal(visibleState(s,{...dual,incomingMaterials:false}).lots.length,0);
 });

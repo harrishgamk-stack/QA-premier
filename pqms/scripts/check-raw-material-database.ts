@@ -1083,6 +1083,29 @@ export async function checkRawMaterialDatabase(db: PGlite) {
       ]),
     /Pending unless/,
   );
+
+  // The extra workspace is a protected, audited grant; RM permissions are preserved.
+  const accessVersion=(await db.query<{access_version:number}>("select access_version from public.profiles where id=$1",[intake.id])).rows[0].access_version;
+  const dualChange={id:intake.id,version:accessVersion,role:"Incoming Materials",active:true,canManageUsers:false,plants:["A"],deniedCommands:[],finishedGoods:null,certificateOfAnalysis:false,incomingMaterials:true,reason:"Authorise incoming receiving alongside raw materials"};
+  await rpc("pqms_update_user_access",admin,[JSON.stringify(dualChange)]);
+  assert.equal((await db.query<{allowed:boolean}>("select private.can_access_plant('A') allowed")).rows[0].allowed,true);
+  assert.equal((await db.query<{allowed:boolean}>("select private.can_access_plant('C') allowed")).rows[0].allowed,false);
+  assert.equal((await db.query<{allowed:boolean}>("select allowed from public.user_permissions where user_id=$1 and permission='rm-add-masters'",[intake.id])).rows[0].allowed,true);
+  assert.equal((await db.query<{allowed:boolean}>("select private.can_use_coa($1) allowed",[intake.id])).rows[0].allowed,false);
+  await assert.rejects(()=>rpc("pqms_update_user_access",admin,[JSON.stringify(dualChange)]),/changed/);
+  await db.exec("reset role;set role authenticated");
+  await db.query("insert into storage.objects(bucket_id,name) values('qa-documents','A/dual-workspace.pdf')");
+  await assert.rejects(()=>db.query("insert into storage.objects(bucket_id,name) values('qa-documents','C/dual-workspace.pdf')"),/row-level security/);
+  await db.exec("reset role;set role service_role");
+  const {incomingMaterials:ignored,...unrelatedChange}=dualChange;
+  void ignored;
+  await rpc("pqms_update_user_access",admin,[JSON.stringify({...unrelatedChange,version:accessVersion+1})]);
+  assert.equal((await db.query<{allowed:boolean}>("select private.can_access_plant('A') allowed")).rows[0].allowed,true);
+  await rpc("pqms_update_user_access",admin,[JSON.stringify({...dualChange,version:accessVersion+2,incomingMaterials:false})]);
+  assert.equal((await db.query<{allowed:boolean}>("select private.can_access_plant('A') allowed")).rows[0].allowed,false);
+  const audit=(await db.query<{count:number}>("select count(*)::int count from public.user_access_audit where target_id=$1",[intake.id])).rows[0].count;
+  assert(audit>=3);
+  console.log("PASS: explicit incoming receiving grant and revocation are versioned/audited, preserve RM grants, enforce assigned-plant storage and exclude main COA.");
   console.log(
     "PASS: Incoming Materials role approves suppliers and links approved alternatives for immediate intake; immutable identity audit, stale/revoked access and outside-module/storage denial remain enforced.",
   );

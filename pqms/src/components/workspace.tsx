@@ -69,8 +69,8 @@ import { canManageAccess } from "@/lib/access-domain";
 import { UserAccessPage, ChangePasswordDialog } from "./user-access";
 import { CertificatesPage } from "./certificates";
 import { canUseCoa } from "@/lib/coa-domain";
-import { IncomingHub } from "./raw-material-register";
-import {isIncomingOnly,canAccessWorkspaceModule} from "@/lib/module-access";
+import { RawMaterialsWorkspace } from "./raw-material-register";
+import {isRawMaterialsOnly,isRawMaterialAccount,hasIncomingMaterialsAccess,canAccessWorkspaceModule,roleLabel} from "@/lib/module-access";
 
 const allDemoActors: Actor[] = [...demoActors, ...fgStaffSeed.map((person) => ({ id: `demo-fg-${person.staff_id}`, name: `${person.name} (demo)`, role: "Finished Goods" as const, plants: [], finishedGoods: { staffId: person.staff_id, department: person.department, sections: person.sections } }))];
 
@@ -80,7 +80,7 @@ const sections = [
     items: [
       ["Overview", LayoutDashboard],
       ["Incoming materials", ClipboardList],
-      ["Raw material inspection", FlaskConical],
+      ["Raw materials", FlaskConical],
       ["Packaging inspection", Package],
       ["Laboratory testing", Activity],
     ],
@@ -205,7 +205,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
         if (live) {
           setActor(data.actor);
           setOwnerDemoAvailable(isOwnerDemoAccount(session.user.email));
-          if (isIncomingOnly(data.actor)) setPage("Incoming materials");
+          if (isRawMaterialAccount(data.actor)) setPage("Raw materials");
           if (data.actor.role === "Finished Goods") setPage("Approval tracking list");
           if (data.actor.role === "Certificate of Analysis") setPage("Certificate of Analysis");
           actorRef.current = data.actor;
@@ -294,7 +294,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
       setLoading(true);
       setActor(next);
       actorRef.current = next;
-      setPage(isIncomingOnly(next) ? "Incoming materials" : next.role === "Finished Goods" ? "Approval tracking list" : "Overview");
+      setPage(isRawMaterialAccount(next) ? "Raw materials" : next.role === "Finished Goods" ? "Approval tracking list" : "Overview");
       await load(next);
     }
   };
@@ -335,22 +335,22 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
       l.status === "Quarantined" ||
       (!l.sap && l.status === "Approved"),
   );
-  const isWarehouse = actor.role === "Warehouse";
+  const isWarehouse = actor.role === "Warehouse" || hasIncomingMaterialsAccess(actor);
   const availableSections = sections.map(section => ({ ...section, items: section.items.filter(([name]) => !canAccessWorkspaceModule(actor,name) ? false : name === "User access" ? canManageAccess(actor) : section.group === "CERTIFICATES" ? isLive && canUseCoa(actor) : ["Finished Goods","Certificate of Analysis"].includes(actor.role) ? section.group === "FINISHED GOODS" && (actor.role === "Finished Goods" || !!actor.finishedGoods) : section.group !== "FINISHED GOODS" || !!actor.finishedGoods || ["Administrator", "QA Manager", "Plant Manager"].includes(actor.role)) })).filter(section => section.items.length);
   const nav = (name: string) => {
-    setPage(isIncomingOnly(actor) ? "Incoming materials" : ["Finished Goods","Certificate of Analysis"].includes(actor.role) && !["Approval tracking list","Certificate of Analysis","User access"].includes(name) ? actor.role === "Finished Goods" ? "Approval tracking list" : "Certificate of Analysis" : name);
+    setPage(isRawMaterialAccount(actor) && !canAccessWorkspaceModule(actor,name) ? "Raw materials" : ["Finished Goods","Certificate of Analysis"].includes(actor.role) && !["Approval tracking list","Certificate of Analysis","User access"].includes(name) ? actor.role === "Finished Goods" ? "Approval tracking list" : "Certificate of Analysis" : name);
     setSearch("");
   };
   const queueTitles: Record<string, string> = {
     "Incoming materials": "Incoming materials",
-    "Raw material inspection": "Raw material inspection",
+    "Raw materials": "Raw material inspection",
     "Packaging inspection": "Packaging material inspection",
     "Laboratory testing": "Laboratory testing",
     "Approval center": "Approval center",
     "Material release": "Material release",
   };
   const queueLots =
-    page === "Raw material inspection"
+    page === "Raw materials"
       ? filtered.filter((l) => l.category === "RM")
       : page === "Packaging inspection"
         ? filtered.filter((l) => l.category === "PM")
@@ -427,10 +427,10 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
               <ShieldCheck size={20} />
             </span>
             <strong>Quality at every step</strong>
-            <p>{isIncomingOnly(actor) ? "Incoming materials" : "Incoming materials & finished goods"}</p>
+            <p>{isRawMaterialAccount(actor) ? hasIncomingMaterialsAccess(actor) ? "Raw materials & incoming materials" : "Raw materials" : "Incoming materials, raw materials & finished goods"}</p>
             <span>
               <span className="tiny-dot" />
-              {actor.role === "Finished Goods" ? `${actor.finishedGoods?.department || "Department"} · Finished Goods` : actor.role === "Certificate of Analysis" ? "Certificate of Analysis" : "Plant A & Plant C"}
+              {actor.role === "Finished Goods" ? `${actor.finishedGoods?.department || "Department"} · Finished Goods` : actor.role === "Certificate of Analysis" ? "Certificate of Analysis" : isRawMaterialsOnly(actor) ? roleLabel(actor.role) : "Plant A & Plant C"}
             </span>
           </div>
           <button className="nav-item" onClick={() => setHelp(true)}>
@@ -485,7 +485,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
           </div>
           <div className="topbar-right">
             <ThemeToggle />
-            {!isIncomingOnly(actor) && !["Approval tracking list", "User access", "Certificate of Analysis"].includes(page) && <button
+            {!isRawMaterialsOnly(actor) && !["Approval tracking list", "User access", "Certificate of Analysis", "Raw materials"].includes(page) && <button
               className="global-search"
               onClick={() => setSearchOpen(true)}
             >
@@ -493,7 +493,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
               <span>Find a material…</span>
               <kbd>⌕</kbd>
             </button>}
-            {!["Approval tracking list", "User access", "Certificate of Analysis"].includes(page) && <Select
+            {!["Approval tracking list", "User access", "Certificate of Analysis", "Raw materials"].includes(page) && <Select
               className="plant-select"
               aria-label="Plant filter"
               value={plant}
@@ -535,7 +535,7 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
             >
               {allDemoActors.map((a) => (
                 <option key={a.id} value={a.id}>
-                  Demo: {a.finishedGoods ? `${a.name.replace(" (demo)", "")} · ${a.finishedGoods.department}` : a.role}
+                  Demo: {a.finishedGoods ? `${a.name.replace(" (demo)", "")} · ${a.finishedGoods.department}` : roleLabel(a.role)}
                 </option>
               ))}
             </Select>
@@ -919,10 +919,10 @@ function QualityWorkspace({ ownerSandbox }: { ownerSandbox: boolean }) {
                 </section>
               </div>
             </>
-          ) : page === "Incoming materials" ? (
-            <IncomingHub actor={actor} notify={notify} openInspection={async id=>{if(isIncomingOnly(actor)){notify("Incoming QA inspection created for the QA team.");return;}const next=await loadState(actor);setState(next);setOpenId(id);}}>
-              <IncomingPage canReceive={isWarehouse} lots={queueLots} title={queueTitles[page]} onOpen={onOpen} onRegister={()=>setRegister(true)} onImport={()=>setImportOpen(true)}/>
-            </IncomingHub>
+          ) : page === "Raw materials" ? (
+            <RawMaterialsWorkspace actor={actor} notify={notify} openInspection={async id=>{if(isRawMaterialsOnly(actor)){notify("This delivery is in the QA inspection queue.");return;}const next=await loadState(actor);setState(next);setOpenId(id);}}>
+              <IncomingPage canReceive={isWarehouse} lots={queueLots} title="Raw material inspection" onOpen={onOpen} onRegister={()=>setRegister(true)} onImport={()=>setImportOpen(true)}/>
+            </RawMaterialsWorkspace>
           ) : queueTitles[page] ? (
             <IncomingPage
               canReceive={isWarehouse}

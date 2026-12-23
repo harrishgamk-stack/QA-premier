@@ -26,6 +26,7 @@ import {
   packagingTypes,
 } from "@/lib/model";
 import { activeAttempt } from "@/lib/engine";
+import { roleLabel } from "@/lib/module-access";
 import { downloadBlob, exportCsv } from "@/lib/imports";
 import {
   exportExcel,
@@ -1563,7 +1564,7 @@ export function AdminPage({
                     </td>
                     <td>
                       {a.actor}
-                      <small>{a.role}</small>
+                      <small>{roleLabel(a.role)}</small>
                     </td>
                     <td>
                       {new Date(a.at).toLocaleString("en-GB", {

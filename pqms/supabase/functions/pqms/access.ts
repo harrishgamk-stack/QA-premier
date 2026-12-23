@@ -21,7 +21,8 @@ async function listAccess(db: SupabaseClient): Promise<AccessUser[]> {
     const fg = staff.data?.find(item => item.user_id === profile.id);
     return { id: profile.id, name: profile.display_name, email: emails.get(profile.id) || fg?.email || "", role: profile.role_id, active: profile.active, canManageUsers: profile.can_manage_users, version: profile.access_version,
       plants: (plants.data || []).filter(item => item.user_id === profile.id).map(item => item.plant_id),
-      deniedCommands: (permissions.data || []).filter(item => item.user_id === profile.id && !item.allowed && item.permission !== "coa").map(item => item.permission),
+      deniedCommands: (permissions.data || []).filter(item => item.user_id === profile.id && !item.allowed && item.permission !== "coa" && item.permission !== "incoming-materials").map(item => item.permission),
+      incomingMaterials: profile.role_id === "Incoming Materials" && (permissions.data||[]).some(item=>item.user_id===profile.id&&item.permission==="incoming-materials"&&item.allowed),
       certificateOfAnalysis: ["Administrator", "Certificate of Analysis"].includes(profile.role_id) || (permissions.data || []).some(item => item.user_id === profile.id && item.permission === "coa" && item.allowed),
       finishedGoods: fg ? { department: fg.department, sections: fg.sections } : null };
   });

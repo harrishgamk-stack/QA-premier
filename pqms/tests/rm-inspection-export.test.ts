@@ -3,6 +3,26 @@ import assert from "node:assert/strict";
 import Excel from "exceljs";
 import { createRmInspectionWorkbook } from "../src/lib/rm-inspection-workbook";
 import type { RmInspectionReport } from "../src/lib/rm-inspection-domain";
+import { rmFormMerges, restoreRmFormMerges, restoreRmFormLayout } from '../src/lib/rm-form-layout';
+
+test('Private original-form metadata restores legacy copied merges without changing cell styles or values', async()=>{
+ const source=new Excel.Workbook(),form=source.addWorksheet('Synthetic G33');
+ form.mergeCells('A4:D5');form.getCell('A4').value='RAW MATERIAL SPECIFICATION & INCOMING INSPECTION REPORT';
+ form.mergeCells('B7:E7');form.getCell('B7').value='Synthetic material';form.getCell('B7').font={bold:true,name:'Arial'};
+ form.mergeCells('E23:F23');form.getCell('E23').value='Saved result';form.mergeCells('A34:A37');form.getCell('A34').value='Specification Approved by';
+ form.pageSetup.printArea='A1:F48';form.getColumn(2).width=31;form.getRow(23).height=38;
+ const legacy=new Excel.Workbook(),copied=legacy.addWorksheet(form.name);copied.model=structuredClone({...form.model,media:[]});
+ assert.equal(copied.model.merges.length,0,'Reproduces the legacy ExcelJS model-setter loss');
+ assert.throws(()=>restoreRmFormMerges(copied),/layout is unavailable/);
+ restoreRmFormMerges(copied,form.model.merges);
+ const output=new Excel.Workbook();await output.xlsx.load(await legacy.xlsx.writeBuffer() as any);const restored=output.worksheets[0];
+ assert.deepEqual(restored.model.merges,form.model.merges);assert.equal(restored.getCell('A4').text,form.getCell('A4').text);
+ assert.equal(restored.getCell('E23').text,'Saved result');assert.deepEqual(restored.getCell('B7').font,form.getCell('B7').font);
+ assert.equal(restored.getColumn(2).width,31);assert.equal(restored.getRow(23).height,38);assert.equal(restored.pageSetup.printArea,'A1:F48');
+ restoreRmFormMerges(restored,form.model.merges);assert.deepEqual(restored.model.merges,form.model.merges,'Repair is idempotent');
+ restoreRmFormLayout(restored,{merges:form.model.merges,printArea:null});assert.equal(restored.pageSetup.printArea,undefined,'An original default print area is preserved');
+ for(const bad of [[],['A1:Z2'],['A0:B3'],['A1:B300'],['A1:B2','A1:B2']])assert.throws(()=>rmFormMerges(bad));
+});
 test("Direct-template download preserves original report title, rich text, headers, layout, logo and blank approval section", async () => {
   const source = new Excel.Workbook(),
     s = source.addWorksheet("Synthetic material");

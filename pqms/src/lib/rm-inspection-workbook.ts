@@ -1,13 +1,16 @@
 import type { RmInspectionReport } from "./rm-inspection-domain";
+import { restoreRmFormLayout, type RmFormTemplate } from './rm-form-layout';
 export async function createRmInspectionWorkbook(
   report: RmInspectionReport,
-  template: { xlsx: string; sheet: string },
+  template: RmFormTemplate,
 ) {
   const Excel = (await import("exceljs/dist/exceljs.min.js")).default;
   const book = new Excel.Workbook();
   const bytes = Uint8Array.from(atob(template.xlsx), (c) => c.charCodeAt(0));
   await book.xlsx.load(bytes.buffer);
   const sheet = book.getWorksheet(template.sheet)!;
+  if (!sheet) throw new Error('The original report worksheet is unavailable.');
+  restoreRmFormLayout(sheet, template);
   const spec = report.specification.data,
     d = report.receipt.data;
   if (spec.exportBaseParameterCount !== undefined) {

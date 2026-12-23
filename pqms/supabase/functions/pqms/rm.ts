@@ -2,6 +2,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 import type { Actor, State } from "../_shared/model.ts";
 import { execute } from "../_shared/engine.ts";
 import { validateRmCoaInput } from '../_shared/rm-coa-domain.ts';
+import { rmFormLayoutId, rmFormMerges } from '../_shared/rm-form-layout.ts';
 import {
   rmCanRead,
   rmCanWrite,
@@ -61,7 +62,10 @@ export async function handleRawMaterials(
       if(!result.report) throw new Error("Save the report before downloading.");
       const spec=await db.from("rm_specifications").select("template_id").eq("id",result.report.specification_id).single();check(spec.error);
       const template=await db.from("rm_form_templates").select("data").eq("id",spec.data!.template_id).single();check(template.error);
-      return respond(template.data!.data);
+      const manifest=await db.from("rm_form_templates").select("data").eq("id",rmFormLayoutId).maybeSingle();check(manifest.error);
+      const layout=manifest.data?.data?.templates?.[spec.data!.template_id];
+      if(layout&&layout.sheet!==template.data!.data.sheet)throw new Error('The original form layout does not match this template.');
+      return respond({...template.data!.data,...(layout?{merges:rmFormMerges(layout.merges),printArea:layout.printArea}:{})});
     }
     if (action === "number-state")
       return respond(

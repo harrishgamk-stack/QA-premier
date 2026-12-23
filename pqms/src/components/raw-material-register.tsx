@@ -45,6 +45,7 @@ import {
 } from "@/lib/rm-workbook";
 import { Badge, Button, Empty, Field, Modal, Select, Stat } from "./ui";
 import { RmInspectionReportDialog, RmSpecificationsDialog } from './rm-inspection-reports';
+import { isRawMaterialsOnly } from '@/lib/module-access';
 type Notify = (text: string, error?: boolean) => void;
 const message = (error: unknown) =>
   error instanceof Error
@@ -68,7 +69,7 @@ const blankMaster: RmBootstrap = {
   mapping: [],
   numbering: null,
 };
-export function IncomingHub({
+export function RawMaterialsWorkspace({
   actor,
   notify,
   openInspection,
@@ -80,7 +81,7 @@ export function IncomingHub({
   children: ReactNode;
 }) {
   const [view, setView] = useState("register");
-  if (actor.role === "Incoming Materials")
+  if (isRawMaterialsOnly(actor))
     return (
       <RawMaterialRegister
         actor={actor}
@@ -90,7 +91,7 @@ export function IncomingHub({
     );
   return (
     <>
-      <div className="rm-tabs" aria-label="Incoming QA views">
+      <div className="rm-tabs" aria-label="Raw materials views">
         <Button
           variant={view === "register" ? "primary" : "secondary"}
           onClick={() => setView("register")}
@@ -101,7 +102,7 @@ export function IncomingHub({
           variant={view === "receipts" ? "primary" : "secondary"}
           onClick={() => setView("receipts")}
         >
-          Inspection receipts
+          QA inspection queue
         </Button>
       </div>
       {view === "register" ? (
@@ -391,7 +392,7 @@ function RawMaterialRegister({
     <div className="rm-page">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">INCOMING QA</div>
+          <div className="eyebrow">RAW MATERIALS</div>
           <h1>Raw material incoming register</h1>
           <p>
             Choose a material, confirm its supplier and record each delivery.
@@ -1752,7 +1753,7 @@ function RecordEditor({
         <div className="rm-record-actions">
           {!record.voided&&!record.lot_id&&<Button onClick={()=>openReport(record)}>Open G33-05 inspection report</Button>}
           {record.report_id ? <span>This delivery has a G33-05 inspection report. Open Inspection report from the register to complete it or make a correction.</span> : linked ? (
-            actor.role === "Incoming Materials" ? (
+            isRawMaterialsOnly(actor) ? (
               <span>
                 Incoming QA inspection created. The QA team handles testing and
                 release.

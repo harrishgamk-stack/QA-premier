@@ -82,6 +82,8 @@ for (const s of source.worksheets) {
   const book = new ExcelJS.Workbook(),
     sheet = book.addWorksheet(s.name);
   const model = structuredClone({ ...s.model, media: [] });
+  // ExcelJS writes `merges` in its public model but reads `mergeCells` in the setter.
+  model.mergeCells = structuredClone(s.model.merges || []);
   sheet.model = model;
   for (const image of s.getImages()) {
     const src = source.getImage(Number(image.imageId));
@@ -98,7 +100,6 @@ for (const s of source.worksheets) {
       editAs: image.range.editAs,
     });
   }
-  sheet.pageSetup.printArea = `A1:F${s.rowCount}`;
   book.creator = "Premier Centre Group";
   book.lastModifiedBy = "Premier Centre Group";
   const bytes = await book.xlsx.writeBuffer();

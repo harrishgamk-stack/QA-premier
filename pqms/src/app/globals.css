@@ -457,6 +457,12 @@ input[type="checkbox"] {
 .sidebar-bottom {
   padding: 0 13px;
 }
+/* Keep workspace links visible on laptop screens and when the browser is zoomed. */
+@media (max-height: 850px) {
+  .sidebar .phase-card {
+    display: none;
+  }
+}
 .phase-card {
   margin: 0 7px 13px;
   padding: 16px 14px;
